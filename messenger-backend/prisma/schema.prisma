@@ -1,0 +1,36 @@
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider        = "prisma-client-js" // исправлено с "prisma-client"
+  previewFeatures = ["driverAdapters"] // ОБЯЗАТЕЛЬНО для работы адаптера
+}
+
+model User {
+  id       Int        @id @default(autoincrement())
+  email    String     @unique
+  username String     @unique
+  name     String?
+  password String
+  chats    Chat[]
+  messages Messages[]
+}
+
+model Chat {
+  id           Int        @id @default(autoincrement())
+  name         String     
+  createdAt    DateTime   @default(now())
+  participants User[]
+  messages     Messages[]
+}
+
+model Messages {
+  id        Int      @id @default(autoincrement())
+  content   String
+  sender    User     @relation(fields: [senderId], references: [id])
+  senderId  Int
+  chat      Chat     @relation(fields: [chatId], references: [id])
+  chatId    Int
+  createdAt DateTime @default(now())
+}
