@@ -4,28 +4,29 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
-import { RealtimeService } from '../realtime/realtime.service';
 
 @Injectable()
 export class ChatService {
-  constructor(
-    private prisma: PrismaService,
-    private readonly realtimeService: RealtimeService,
-  ) {}
+  constructor(private prisma: PrismaService) {}
 
   async createChat(
     currentUserId: number,
     secondUserId: number,
-    ChatName: string,
+    chatName: string,
   ) {
-    if (currentUserId == secondUserId) {
+    if (currentUserId === secondUserId) {
       throw new BadRequestException('Cannot create chat with yourself');
+    }
+
+    if (!chatName?.trim()) { // ✅ FIX
+      throw new BadRequestException('Chat name cannot be empty');
     }
 
     const secondUser = await this.prisma.user.findUnique({
       where: { id: secondUserId },
     });
-    if (secondUser == null) {
+
+    if (!secondUser) {
       throw new NotFoundException('Second user does not exist');
     }
 
@@ -33,7 +34,7 @@ export class ChatService {
       where: {
         AND: [
           { participants: { some: { userId: currentUserId } } },
-          { participants: { some: { userId: secondUserId  } } },
+          { participants: { some: { userId: secondUserId } } },
         ],
       },
       include: {
@@ -47,26 +48,20 @@ export class ChatService {
       throw new BadRequestException('Chat already exists');
     }
 
-    const newChat = await this.prisma.chat.create({
+    return this.prisma.chat.create({
       data: {
-        name: ChatName,
+        name: chatName,
         participants: {
           create: [
             { user: { connect: { id: currentUserId } } },
-            { user: { connect: { id: secondUserId } } }
-          ]
+            { user: { connect: { id: secondUserId } } },
+          ],
         },
       },
       include: {
         participants: true,
       },
     });
-
-    return newChat;
-  }
-
-  async getAllChats() {
-    return this.prisma.chat.findMany();
   }
 
   async getUserChats(userId: number) {
@@ -103,24 +98,19 @@ export class ChatService {
       unreadRows.map((row) => [row.chatId, Number(row.unreadMessages)]),
     );
 
-    const chats = participants.map((participant) => ({
-      chatId: participant.chatId,
-      lastMessage: participant.chat.messages[0]?.content ?? null,
-      unreadMessages: unreadMap.get(participant.chatId) ?? 0,
+    return participants.map((p) => ({
+      chatId: p.chatId,
+      lastMessage: p.chat.messages[0]?.content ?? null,
+      unreadMessages: unreadMap.get(p.chatId) ?? 0,
     }));
-
-    return chats;
   }
 
-  async markChatRead(userId: number, chatId: number) {
-    const lastMessage = await this.prisma.messages.findFirst({
-      where: { chatId },
-      orderBy: { id: 'desc' },
-    });
-
-    if (!lastMessage) return;
-
-    const participant = await this.prisma.chatParticipants.update({
+  async markChatRead(
+    userId: number,
+    chatId: number,
+    lastMessageId: number, // ✅ FIX
+  ) {
+    return this.prisma.chatParticipants.update({
       where: {
         userId_chatId: {
           userId,
@@ -128,11 +118,16 @@ export class ChatService {
         },
       },
       data: {
-        lastReadMessageId: lastMessage.id,
+        lastReadMessageId: lastMessageId,
       },
     });
+  }
 
-    this.realtimeService.emitMessagesRead(chatId, userId);
-    return participant;
+  async isUserInChat(userId: number, chatId: number): Promise<boolean> {
+    const count = await this.prisma.chatParticipants.count({
+      where: { userId, chatId },
+    });
+
+    return count > 0;
   }
 }

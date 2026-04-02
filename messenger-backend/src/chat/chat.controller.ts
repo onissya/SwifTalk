@@ -1,4 +1,12 @@
-import { Controller, UseGuards, Req, Get, Post, Body, Param } from '@nestjs/common';
+import {
+  Controller,
+  UseGuards,
+  Req,
+  Get,
+  Post,
+  Body,
+  Param,
+} from '@nestjs/common';
 import express from 'express';
 import { AuthGuard } from '@nestjs/passport';
 import { ChatService } from './chat.service';
@@ -15,6 +23,7 @@ export class ChatController {
     @Body() createChatDto: CreateChatDto,
   ) {
     const currentUserId = (req.user as any).userId;
+
     return this.chatService.createChat(
       currentUserId,
       createChatDto.userId,
@@ -22,21 +31,24 @@ export class ChatController {
     );
   }
 
-  @Get('chats') //TODO: change realisation create this dunction only accessible for admin
-  async getAllChats() {
-    return this.chatService.getAllChats();
-  }
-
   @Get('user')
-  async getUserChats(@Req() req: express.Request){
+  async getUserChats(@Req() req: express.Request) {
     const currentUserId = (req.user as any).userId;
     return this.chatService.getUserChats(currentUserId);
   }
 
   @Post(':chatId/read')
-  async markChatRead(@Req() req: express.Request, @Param('chatId') chatId: string){
+  async markChatRead(
+    @Req() req: express.Request,
+    @Param('chatId') chatId: string,
+    @Body() body: { lastMessageId: number }, // ✅ FIX: добавили body
+  ) {
     const userId = (req.user as any).userId;
-    return this.chatService.markChatRead(userId, Number(chatId));
-  } 
 
+    return this.chatService.markChatRead(
+      userId,
+      Number(chatId),
+      body.lastMessageId, // ✅ FIX
+    );
+  }
 }

@@ -5,25 +5,61 @@ import { Server } from 'socket.io';
 export class RealtimeService {
   private server: Server | null = null;
 
+  // 🔌 устанавливается из Gateway
   setServer(server: Server) {
     this.server = server;
   }
 
+  // 🔍 helper — безопасный доступ
+  private get io(): Server {
+    if (!this.server) {
+      throw new Error('WebSocket server not initialized');
+    }
+    return this.server;
+  }
+
+  // 🟢 ONLINE
   emitUserOnline(userId: number) {
-    this.server?.emit('user_online', { userId });
+    this.io.emit('user_online', { userId });
   }
 
+  // 🔴 OFFLINE
   emitUserOffline(userId: number) {
-    this.server?.emit('user_offline', { userId });
+    this.io.emit('user_offline', { userId });
   }
 
+  // 💬 NEW MESSAGE
   emitNewMessage(chatId: number, message: unknown) {
-    this.server?.to(`chat_${chatId}`).emit('new_message', message);
+    this.io.to(`chat_${chatId}`).emit('new_message', message);
   }
 
+  // ✅ READ RECEIPT
   emitMessagesRead(chatId: number, userId: number) {
-    this.server
-      ?.to(`chat_${chatId}`)
+    this.io
+      .to(`chat_${chatId}`)
       .emit('messages_read', { userId, chatId });
+  }
+
+  // ⌨️ TYPING START
+  emitTyping(chatId: number, userId: number, excludeSocketId: string) {
+    this.io
+      .to(`chat_${chatId}`)
+      .except(excludeSocketId) // ✅ FIX: не отправляем самому себе
+      .emit('typing_start', { userId, chatId });
+  }
+
+  // ⌨️ TYPING STOP
+  emitTypingStop(chatId: number, userId: number, excludeSocketId: string) {
+    this.io
+      .to(`chat_${chatId}`)
+      .except(excludeSocketId) // ✅ FIX
+      .emit('typing_stop', { userId, chatId });
+  }
+
+  // 📦 SEND TO SPECIFIC USER (multi-device)
+  emitToUser(socketIds: string[], event: string, payload: unknown) {
+    socketIds.forEach((id) => {
+      this.io.to(id).emit(event, payload);
+    });
   }
 }
