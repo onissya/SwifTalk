@@ -1,8 +1,18 @@
 // src/users/users.service.ts
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
-import { User } from '@prisma/client'; // Импорт типов из вашей генерации
+import { Prisma, User } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { CreateUserDto } from './dto/create-user.dto';
+
+const safeUserSelect = {
+  id: true,
+  email: true,
+  username: true,
+  name: true,
+} satisfies Prisma.UserSelect;
+
+type SafeUser = Prisma.UserGetPayload<{ select: typeof safeUserSelect }>;
 
 @Injectable()
 export class UserService {
@@ -14,17 +24,22 @@ export class UserService {
     });
   }
 
-  async findAll(): Promise<User[]> {
-    return this.prisma.user.findMany();
+  async findAll(): Promise<SafeUser[]> {
+    return this.prisma.user.findMany({
+      select: safeUserSelect,
+    });
   }
 
-  async create(data: any) {
+  async create(data: CreateUserDto): Promise<SafeUser> {
     const hashedPassword = await bcrypt.hash(data.password, 10);
     return this.prisma.user.create({
       data: {
-        ...data,
+        email: data.email,
+        username: data.username,
+        name: data.name,
         password: hashedPassword,
       },
+      select: safeUserSelect,
     });
   }
 }

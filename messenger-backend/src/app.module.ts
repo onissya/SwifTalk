@@ -7,12 +7,20 @@ import { UserController } from './user/user.controller';
 import { PrismaModule } from './prisma.module';
 import { PrismaService } from './prisma.service';
 import { AuthModule } from './auth/auth.module';
-import { ChatService } from './chat/chat.service';
 import { ChatModule } from './chat/chat.module';
+import { MessagesModule } from './messages/messages.module';
+import { RealtimeModule } from './realtime/realtime.module';
 
 @Module({
-  imports: [UserModule, PrismaModule, AuthModule, ChatModule],
+  imports: [
+    UserModule,
+    PrismaModule,
+    AuthModule,
+    ChatModule,
+    MessagesModule,
+    RealtimeModule,
+  ],
   controllers: [AppController, UserController],
-  providers: [AppService, UserService, PrismaService, ChatService],
+  providers: [AppService, UserService, PrismaService],
 })
 export class AppModule {}
