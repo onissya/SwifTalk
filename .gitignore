@@ -1,5 +1,6 @@
-ode_modules/
-.env
+node_modules/
+.env*
+!.env.example
 .DS_Store
 dist/
 build/
