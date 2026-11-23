@@ -35,9 +35,7 @@ export class RealtimeService {
 
   // ✅ READ RECEIPT
   emitMessagesRead(chatId: number, userId: number) {
-    this.io
-      .to(`chat_${chatId}`)
-      .emit('messages_read', { userId, chatId });
+    this.io.to(`chat_${chatId}`).emit('messages_read', { userId, chatId });
   }
 
   // ⌨️ TYPING START

@@ -1,14 +1,24 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { configureApp } from './configure-app';
+import { ConfigService } from '@nestjs/config';
 
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  configureApp(app);
-
-  const port = Number(process.env.PORT ?? 4000);
-  const host = process.env.HOST ?? '0.0.0.0';
-
-  await app.listen(port, host);
+async function bootstrap(): Promise<void> {
+  let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
+  try {
+    app = await NestFactory.create(AppModule, { abortOnError: false });
+    const config = app.get(ConfigService);
+    configureApp(app, config.getOrThrow<string>('FRONTEND_ORIGIN'));
+    await app.listen(
+      config.getOrThrow<number>('PORT'),
+      config.getOrThrow<string>('HOST'),
+    );
+  } catch {
+    await app?.close().catch(() => undefined);
+    console.error(
+      'Application startup failed. Check local configuration and service availability.',
+    );
+    process.exitCode = 1;
+  }
 }
 void bootstrap();

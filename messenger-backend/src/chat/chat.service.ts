@@ -1,9 +1,11 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { Prisma } from '@prisma/client';
 
 @Injectable()
 export class ChatService {
@@ -18,7 +20,8 @@ export class ChatService {
       throw new BadRequestException('Cannot create chat with yourself');
     }
 
-    if (!chatName?.trim()) { // ✅ FIX
+    if (!chatName?.trim()) {
+      // ✅ FIX
       throw new BadRequestException('Chat name cannot be empty');
     }
 
@@ -48,20 +51,41 @@ export class ChatService {
       throw new BadRequestException('Chat already exists');
     }
 
-    return this.prisma.chat.create({
-      data: {
-        name: chatName,
-        participants: {
-          create: [
-            { user: { connect: { id: currentUserId } } },
-            { user: { connect: { id: secondUserId } } },
-          ],
+    const directPairKey = [currentUserId, secondUserId]
+      .sort((a, b) => a - b)
+      .join(':');
+    try {
+      return await this.prisma.chat.create({
+        data: {
+          name: chatName,
+          directPairKey,
+          participants: {
+            create: [
+              { user: { connect: { id: currentUserId } } },
+              { user: { connect: { id: secondUserId } } },
+            ],
+          },
         },
-      },
-      include: {
-        participants: true,
-      },
-    });
+        include: { participants: true },
+      });
+    } catch (error) {
+      const target =
+        error instanceof Prisma.PrismaClientKnownRequestError
+          ? error.meta?.target
+          : undefined;
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002' &&
+        (Array.isArray(target)
+          ? target.includes('directPairKey')
+          : typeof target === 'string'
+            ? target.includes('directPairKey')
+            : error.message.includes('Chat_directPairKey_key'))
+      ) {
+        throw new BadRequestException('Chat already exists');
+      }
+      throw error;
+    }
   }
 
   async getUserChats(userId: number) {
@@ -105,21 +129,43 @@ export class ChatService {
     }));
   }
 
-  async markChatRead(
-    userId: number,
-    chatId: number,
-    lastMessageId: number, // ✅ FIX
-  ) {
-    return this.prisma.chatParticipants.update({
+  async markChatRead(userId: number, chatId: number, lastMessageId: number) {
+    const participant = await this.prisma.chatParticipants.findUnique({
       where: {
         userId_chatId: {
           userId,
           chatId,
         },
       },
-      data: {
-        lastReadMessageId: lastMessageId,
+    });
+
+    if (!participant) {
+      throw new ForbiddenException('You are not in this chat');
+    }
+
+    const message = await this.prisma.messages.findUnique({
+      where: { id: lastMessageId },
+      select: { chatId: true },
+    });
+
+    if (!message || message.chatId !== chatId) {
+      throw new BadRequestException('Message does not belong to this chat');
+    }
+
+    await this.prisma.chatParticipants.updateMany({
+      where: {
+        userId,
+        chatId,
+        OR: [
+          { lastReadMessageId: null },
+          { lastReadMessageId: { lt: lastMessageId } },
+        ],
       },
+      data: { lastReadMessageId: lastMessageId },
+    });
+
+    return this.prisma.chatParticipants.findUniqueOrThrow({
+      where: { userId_chatId: { userId, chatId } },
     });
   }
 

@@ -1,8 +1,31 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
+import helmet from 'helmet';
+import { ApiExceptionFilter } from './common/filters/api-exception.filter';
 
-export function configureApp(app: INestApplication): void {
-  const frontendOrigin = process.env.FRONTEND_ORIGIN ?? 'http://localhost:3000';
+type OriginCallback = (error: Error | null, allow?: boolean) => void;
 
+let validatedFrontendOrigin: string | undefined;
+
+export function allowConfiguredOrigin(
+  frontendOrigin: string,
+): (origin: string | undefined, callback: OriginCallback) => void {
+  return (origin, callback) =>
+    callback(null, !origin || origin === frontendOrigin);
+}
+
+export function allowValidatedFrontendOrigin(
+  origin: string | undefined,
+  callback: OriginCallback,
+): void {
+  callback(null, !origin || origin === validatedFrontendOrigin);
+}
+
+export function configureApp(
+  app: INestApplication,
+  frontendOrigin: string,
+): void {
+  validatedFrontendOrigin = frontendOrigin;
+  app.use(helmet());
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
@@ -10,14 +33,9 @@ export function configureApp(app: INestApplication): void {
       transform: true,
     }),
   );
-
+  app.useGlobalFilters(new ApiExceptionFilter());
   app.enableCors({
     credentials: true,
-    origin: (
-      origin: string | undefined,
-      callback: (error: Error | null, allow?: boolean) => void,
-    ) => {
-      callback(null, !origin || origin === frontendOrigin);
-    },
+    origin: allowConfiguredOrigin(frontendOrigin),
   });
 }

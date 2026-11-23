@@ -7,7 +7,6 @@ import { CreateUserDto } from './dto/create-user.dto';
 
 const safeUserSelect = {
   id: true,
-  email: true,
   username: true,
   name: true,
 } satisfies Prisma.UserSelect;

@@ -1,4 +1,15 @@
-import { IsEmail, IsOptional, IsString, MinLength } from 'class-validator';
+import {
+  IsEmail,
+  IsOptional,
+  IsString,
+  MinLength,
+  ValidateBy,
+} from 'class-validator';
+import {
+  isRegistrationPasswordValid,
+  MAX_BCRYPT_PASSWORD_BYTES,
+  MIN_PASSWORD_CHARACTERS,
+} from '../../auth/password-policy';
 
 export class CreateUserDto {
   @IsEmail()
@@ -13,6 +24,14 @@ export class CreateUserDto {
   name?: string;
 
   @IsString()
-  @MinLength(8)
+  @ValidateBy({
+    name: 'registrationPasswordPolicy',
+    validator: {
+      validate: (value: unknown) =>
+        typeof value === 'string' && isRegistrationPasswordValid(value),
+      defaultMessage: () =>
+        `password must contain at least ${MIN_PASSWORD_CHARACTERS} characters and not exceed ${MAX_BCRYPT_PASSWORD_BYTES} UTF-8 bytes`,
+    },
+  })
   password!: string;
 }

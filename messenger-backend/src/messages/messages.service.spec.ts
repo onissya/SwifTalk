@@ -1,0 +1,141 @@
+import { PrismaService } from '../prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
+import { MessagesService } from './messages.service';
+
+describe('MessagesService', () => {
+  it('emits one realtime event after creating a message', async () => {
+    const message = {
+      id: 7,
+      chatId: 3,
+      senderId: 42,
+      content: 'hello',
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    };
+    const emitNewMessage = jest.fn();
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const transaction = {
+      messages: {
+        create: jest.fn().mockResolvedValue(message),
+      },
+      chatParticipants: {
+        updateMany,
+      },
+      chat: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
+    const prisma = {
+      chat: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 3,
+          participants: [{ userId: 42 }],
+        }),
+      },
+      $transaction: jest
+        .fn()
+        .mockImplementation((callback: (tx: typeof transaction) => unknown) =>
+          callback(transaction),
+        ),
+    } as unknown as PrismaService;
+    const realtime = {
+      emitNewMessage,
+    } as unknown as RealtimeService;
+    const service = new MessagesService(prisma, realtime);
+
+    await expect(service.createMessage(42, 3, 'hello')).resolves.toBe(message);
+
+    expect(emitNewMessage).toHaveBeenCalledTimes(1);
+    expect(emitNewMessage).toHaveBeenCalledWith(3, message);
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        userId: 42,
+        chatId: 3,
+        OR: [{ lastReadMessageId: null }, { lastReadMessageId: { lt: 7 } }],
+      },
+      data: { lastReadMessageId: 7 },
+    });
+    expect(transaction.chat.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 3,
+        OR: [
+          { lastMessageAt: null },
+          { lastMessageAt: { lt: message.createdAt } },
+        ],
+      },
+      data: { lastMessageAt: message.createdAt },
+    });
+  });
+
+  it('does not emit a message when the transaction fails', async () => {
+    const emitNewMessage = jest.fn();
+    const failure = new Error('transaction failed');
+    const prisma = {
+      chat: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ id: 3, participants: [{ userId: 42 }] }),
+      },
+      $transaction: jest.fn().mockRejectedValue(failure),
+    } as unknown as PrismaService;
+    const service = new MessagesService(prisma, {
+      emitNewMessage,
+    } as unknown as RealtimeService);
+    await expect(service.createMessage(42, 3, 'hello')).rejects.toBe(failure);
+    expect(emitNewMessage).not.toHaveBeenCalled();
+  });
+
+  it('rejects cursors outside the requested chat and caps pages at 100', async () => {
+    const findMany = jest.fn();
+    const prisma = {
+      chat: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ participants: [{ userId: 5 }] }),
+      },
+      messages: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany,
+      },
+    } as unknown as PrismaService;
+    const service = new MessagesService(prisma, {
+      emitNewMessage: jest.fn(),
+    } as never);
+    await expect(service.getChatMessages(5, 1, 150, 9)).rejects.toThrow(
+      'Invalid message cursor',
+    );
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it('uses deterministic timestamp and id ordering with a bounded page size', async () => {
+    const cursorDate = new Date('2026-01-01T00:00:00.000Z');
+    const findMany = jest.fn().mockResolvedValue([]);
+    const prisma = {
+      chat: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ participants: [{ userId: 5 }] }),
+      },
+      messages: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValue({ id: 9, createdAt: cursorDate }),
+        findMany,
+      },
+    } as unknown as PrismaService;
+    const service = new MessagesService(prisma, {
+      emitNewMessage: jest.fn(),
+    } as never);
+    await service.getChatMessages(5, 1, 150, 9);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        take: 100,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        where: {
+          chatId: 1,
+          OR: [
+            { createdAt: { lt: cursorDate } },
+            { createdAt: cursorDate, id: { lt: 9 } },
+          ],
+        },
+      }),
+    );
+  });
+});

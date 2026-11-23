@@ -1,11 +1,12 @@
-import { IsString, IsNumber } from "class-validator";
+import { IsInt, IsString, MaxLength, Min, MinLength } from 'class-validator';
 
-export class CreateMessageDto{
+export class CreateMessageDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(4000)
+  content!: string;
 
-    @IsString()
-    content!: string;
-    
-    @IsNumber()
-    chatId!: number;
-    
+  @IsInt()
+  @Min(1)
+  chatId!: number;
 }

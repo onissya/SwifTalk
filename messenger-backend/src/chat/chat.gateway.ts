@@ -1,27 +1,43 @@
 import {
+  ConnectedSocket,
+  MessageBody,
   WebSocketServer,
   WebSocketGateway,
   OnGatewayConnection,
   OnGatewayDisconnect,
   SubscribeMessage,
-} from "@nestjs/websockets";
+} from '@nestjs/websockets';
+import { UsePipes, ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 
-import { Server, Socket } from "socket.io";
-import * as jwt from "jsonwebtoken";
-import { MessagesService } from "../messages/messages.service";
-import { ChatService } from "./chat.service";
-import { RealtimeService } from "../realtime/realtime.service";
+import { Server, Socket } from 'socket.io';
+import * as jwt from 'jsonwebtoken';
+import { MessagesService } from '../messages/messages.service';
+import { ChatService } from './chat.service';
+import { RealtimeService } from '../realtime/realtime.service';
+import { ChatEventDto } from './dto/chat-event.dto';
+import { ReadMessagesEventDto } from './dto/read-messages-event.dto';
+import { CreateMessageDto } from '../messages/dto/create-message.dto';
+import { allowValidatedFrontendOrigin } from '../configure-app';
 
-type JwtPayload = { id: number };
+type AuthenticatedSocket = Omit<Socket, 'data'> & {
+  data: { userId?: number };
+};
 
 @WebSocketGateway({
   cors: {
-    origin: ["http://localhost:3000"],
+    credentials: true,
+    origin: allowValidatedFrontendOrigin,
   },
 })
-export class ChatGateway
-  implements OnGatewayConnection, OnGatewayDisconnect
-{
+@UsePipes(
+  new ValidationPipe({
+    whitelist: true,
+    forbidNonWhitelisted: true,
+    transform: true,
+  }),
+)
+export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
   server!: Server;
 
@@ -31,37 +47,63 @@ export class ChatGateway
     private readonly messageService: MessagesService,
     private readonly chatService: ChatService,
     private readonly realtimeService: RealtimeService,
+    private readonly configService: ConfigService,
   ) {}
+
+  private getUserId(client: AuthenticatedSocket): number {
+    const { userId } = client.data;
+
+    if (typeof userId !== 'number') {
+      client.disconnect();
+      throw new Error('Unauthenticated socket');
+    }
+
+    return userId;
+  }
 
   afterInit() {
     this.realtimeService.setServer(this.server);
   }
 
-  handleConnection(client: Socket) {
+  handleConnection(client: AuthenticatedSocket) {
     try {
-      const token = client.handshake.auth.token;
-      const decoded = jwt.verify(token, process.env.JWT_SECRET!) as JwtPayload;
+      const auth = client.handshake.auth as Record<string, unknown>;
+      const token = auth.token;
 
-      client.data.userId = decoded.id;
-
-      if (!this.users.has(decoded.id)) {
-        this.users.set(decoded.id, new Set());
+      if (typeof token !== 'string') {
+        throw new Error('Missing JWT');
       }
 
-      const sockets = this.users.get(decoded.id)!;
+      const decoded = jwt.verify(
+        token,
+        this.configService.getOrThrow<string>('JWT_SECRET'),
+      );
+
+      if (typeof decoded === 'string' || typeof decoded.sub !== 'number') {
+        throw new Error('Invalid JWT payload');
+      }
+
+      const userId = decoded.sub;
+      client.data.userId = userId;
+
+      if (!this.users.has(userId)) {
+        this.users.set(userId, new Set());
+      }
+
+      const sockets = this.users.get(userId)!;
       const first = sockets.size === 0;
 
       sockets.add(client.id);
 
-      if (first) this.realtimeService.emitUserOnline(decoded.id);
+      if (first) this.realtimeService.emitUserOnline(userId);
     } catch {
       client.disconnect();
     }
   }
 
-  handleDisconnect(client: Socket) {
+  handleDisconnect(client: AuthenticatedSocket) {
     const userId = client.data.userId;
-    if (!userId) return;
+    if (typeof userId !== 'number') return;
 
     const sockets = this.users.get(userId);
     if (!sockets) return;
@@ -74,39 +116,44 @@ export class ChatGateway
     }
   }
 
-  @SubscribeMessage("join_chat")
-  async join(client: Socket, { chatId }: { chatId: number }) {
-    const userId = client.data.userId;
+  @SubscribeMessage('join_chat')
+  async join(
+    @ConnectedSocket() client: AuthenticatedSocket,
+    @MessageBody() { chatId }: ChatEventDto,
+  ) {
+    const userId = this.getUserId(client);
 
     if (!(await this.chatService.isUserInChat(userId, chatId))) {
       return client.disconnect();
     }
 
-    client.join(`chat_${chatId}`);
+    await client.join(`chat_${chatId}`);
   }
 
-  @SubscribeMessage("send_message")
-  async send(client: Socket, payload: any) {
-    const userId = client.data.userId;
+  @SubscribeMessage('send_message')
+  async send(
+    @ConnectedSocket() client: AuthenticatedSocket,
+    @MessageBody() payload: CreateMessageDto,
+  ) {
+    const userId = this.getUserId(client);
 
     if (!(await this.chatService.isUserInChat(userId, payload.chatId))) {
       return client.disconnect();
     }
 
-    const message = await this.messageService.createMessage(
+    return this.messageService.createMessage(
       userId,
       payload.chatId,
       payload.content,
     );
-
-    this.realtimeService.emitNewMessage(payload.chatId, message);
-
-    return message;
   }
 
-  @SubscribeMessage("read_messages")
-  async read(client: Socket, payload: any) {
-    const userId = client.data.userId;
+  @SubscribeMessage('read_messages')
+  async read(
+    @ConnectedSocket() client: AuthenticatedSocket,
+    @MessageBody() payload: ReadMessagesEventDto,
+  ) {
+    const userId = this.getUserId(client);
 
     if (!(await this.chatService.isUserInChat(userId, payload.chatId))) {
       return client.disconnect();
@@ -121,9 +168,12 @@ export class ChatGateway
     this.realtimeService.emitMessagesRead(payload.chatId, userId);
   }
 
-  @SubscribeMessage("typing_start")
-  async typingStart(client: Socket, payload: any) {
-    const userId = client.data.userId;
+  @SubscribeMessage('typing_start')
+  async typingStart(
+    @ConnectedSocket() client: AuthenticatedSocket,
+    @MessageBody() payload: ChatEventDto,
+  ) {
+    const userId = this.getUserId(client);
 
     if (!(await this.chatService.isUserInChat(userId, payload.chatId))) {
       return client.disconnect();
@@ -133,8 +183,11 @@ export class ChatGateway
   }
 
   @SubscribeMessage('typing_stop')
-  async typingStop(client: Socket, payload: any){
-    const userId = client.data.userId;
+  async typingStop(
+    @ConnectedSocket() client: AuthenticatedSocket,
+    @MessageBody() payload: ChatEventDto,
+  ) {
+    const userId = this.getUserId(client);
 
     if (!(await this.chatService.isUserInChat(userId, payload.chatId))) {
       return client.disconnect();

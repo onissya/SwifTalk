@@ -3,8 +3,7 @@ datasource db {
 }
 
 generator client {
-  provider        = "prisma-client-js" // исправлено с "prisma-client"
-  previewFeatures = ["driverAdapters"] // ОБЯЗАТЕЛЬНО для работы адаптера
+  provider = "prisma-client-js"
 }
 
 model User {
@@ -23,6 +22,7 @@ model Chat {
   name         String     
   createdAt    DateTime   @default(now())
   lastMessageAt DateTime?
+  directPairKey String?    @unique
 
   participants ChatParticipants[]
   messages     Messages[]
