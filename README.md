@@ -2,7 +2,7 @@
 
 Учебный MVP веб-мессенджера на Next.js, NestJS, PostgreSQL и Redis.
 
-Phase 0 предназначена только для локальной разработки и демонстрации в доверенной LAN с тестовыми данными. Публикация этого стенда в интернет не поддерживается.
+Phase 0 предназначена для локальной разработки и демонстрации на одном компьютере с тестовыми данными. Frontend и backend публикуют порты только на `127.0.0.1`; доступ из LAN и интернета не предусмотрен.
 
 ## Требования
 
@@ -10,7 +10,7 @@ Phase 0 предназначена только для локальной раз
 - Git;
 - свободные TCP-порты `3000` и `4000`.
 
-PostgreSQL и Redis работают только во внутренней Docker-сети и не публикуют порты на host/LAN.
+PostgreSQL и Redis работают только во внутренней Docker-сети и не публикуют порты на host. Frontend и backend доступны только с компьютера, на котором работает Docker.
 
 ## Локальный запуск
 
@@ -26,6 +26,7 @@ docker compose ps
 
 - frontend: `http://localhost:3000`;
 - backend health: `http://localhost:4000/health`.
+- backend readiness: `http://localhost:4000/health/ready` (PostgreSQL и Redis).
 
 Проверка инфраструктуры:
 
@@ -36,6 +37,11 @@ docker compose exec postgres pg_isready -U swiftalk -d swiftalk
 docker compose exec redis redis-cli ping
 docker compose exec backend npx prisma migrate status
 ```
+
+Не удаляйте Docker volumes для применения миграций: `docker compose down -v`
+удалит локальные данные. Если Compose сообщает о несовпадении применённой
+миграции, остановитесь и сначала сохраните резервную копию базы; историю
+применённых миграций нельзя переписывать задним числом.
 
 ## Статус и логи
 
@@ -51,25 +57,9 @@ docker compose logs -f frontend
 docker compose down
 ```
 
-## Доступ из локальной сети
+## Локальный доступ
 
-1. Узнайте IPv4-адрес компьютера, на котором запущен Docker Desktop.
-2. В `.env` замените `localhost` в `FRONTEND_ORIGIN` и `NEXT_PUBLIC_API_URL` на этот адрес. Например:
-
-```dotenv
-FRONTEND_ORIGIN=http://192.168.1.10:3000
-NEXT_PUBLIC_API_URL=http://192.168.1.10:4000
-```
-
-3. Пересоберите стек, потому что `NEXT_PUBLIC_API_URL` встраивается в frontend во время build:
-
-```powershell
-docker compose up --build -d
-```
-
-4. Откройте `http://192.168.1.10:3000` на другом устройстве в той же сети.
-
-Если соединение блокирует Windows Firewall, разрешите входящие TCP-подключения только к портам `3000` и `4000` для частной сети. Не публикуйте порты PostgreSQL `5432` и Redis `6379`.
+Откройте `http://localhost:3000` на том же компьютере. Порты контейнеров привязаны к loopback-интерфейсу `127.0.0.1`, поэтому из локальной сети подключиться к приложению нельзя. Параметры `.env` оставьте с `localhost`; входящие правила Windows Firewall не нужны.
 
 ## Граница авторизации Phase 0
 

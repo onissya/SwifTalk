@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Make the current SwifTalk repository start as a reproducible Docker Compose stack with PostgreSQL, Redis, NestJS, and Next.js, expose a health endpoint, and support access from another device on the local network.
+**Goal:** Make the current SwifTalk repository start as a reproducible, local-only Docker Compose stack with PostgreSQL, Redis, NestJS, and Next.js, and expose a health endpoint through localhost.
 
-**Architecture:** Docker Compose runs four services on one private network: `postgres`, `redis`, `backend`, and `frontend`. PostgreSQL and Redis are reachable by service name from the backend container; Phase 0 only establishes and verifies that service contract. Only frontend and backend are exposed for LAN access. Phase 0 normalizes the existing JWT secret configuration and records the future HttpOnly-cookie security contract, but authentication behavior, CSRF enforcement, Redis Presence behavior, Socket.IO changes, and chat features remain in later phases.
+**Architecture:** Docker Compose runs four services on one private network: `postgres`, `redis`, `backend`, and `frontend`. PostgreSQL and Redis are reachable by service name from the backend container; Phase 0 only establishes and verifies that service contract. Frontend and backend ports are published on host loopback only; PostgreSQL and Redis are not published. Phase 0 normalizes the existing JWT secret configuration and records the future HttpOnly-cookie security contract, but authentication behavior, CSRF enforcement, Redis Presence behavior, Socket.IO changes, and chat features remain in later phases.
 
 **Tech Stack:** Docker Compose, `postgres:16-alpine`, `redis:7-alpine`, `node:22-alpine`, NestJS 11, Next.js 16, Prisma 7, PostgreSQL, Redis.
 
@@ -15,8 +15,8 @@
 - The stack must start with `docker compose up --build`.
 - Compose services are exactly `postgres`, `redis`, `backend`, and `frontend`.
 - Frontend listens on container port `3000` and backend listens on container port `4000`.
-- Backend binds to `0.0.0.0`; frontend is reachable from another device through the host LAN IP.
-- PostgreSQL and Redis are not exposed to the host or LAN; inspect them through `docker compose exec`.
+- Backend and frontend bind inside their containers; Compose publishes ports only on host `127.0.0.1` so the browser opens `http://localhost:3000` and API `http://localhost:4000` on the same computer.
+- PostgreSQL and Redis are not published to the host network; inspect them through `docker compose exec`.
 - Compose supplies `DATABASE_URL` and `REDIS_URL` to the backend; Phase 0 does not yet implement Redis client logic, and no runtime connection string or credential is committed. A non-secret build-only placeholder is allowed only for Prisma client generation.
 - Redis is started in Phase 0 but Presence logic and the Socket.IO Redis Adapter are implemented in later phases.
 - The existing frontend starter page and backend routes must continue to build and start.
@@ -24,13 +24,13 @@
 - Do not issue or consume authentication cookies in this phase; `credentials: true` only reserves the CORS contract for the later HttpOnly-cookie phase.
 - Future cookie-authenticated state-changing routes must have an explicit CSRF strategy and exact Origin allowlist before they are considered complete.
 - `.env*` files and secrets must remain ignored by Git, with only `.env.example` committed; no real secrets may enter a Docker build context, image layer, or log.
-- Phase 0 uses plain HTTP only for the private LAN/test-data demo; public deployment and real data require HTTPS and production cookie settings.
+- Phase 0 uses plain HTTP only for local test data on one computer; public deployment and real data require a separate deployment plan with HTTPS and production cookie settings.
 
 ## Review Focus
 
 - Service readiness: backend must not run migrations before PostgreSQL is healthy, and the Compose health checks must report the correct state.
-- LAN binding: frontend and backend must bind to `0.0.0.0`, while PostgreSQL and Redis remain private to the Docker network/localhost.
-- Environment contract: the backend must receive the container service names (`postgres`, `redis`) rather than `localhost`, and the browser-facing URLs must be configurable for a LAN IP.
+- Local-only binding: published frontend/backend host ports bind to `127.0.0.1`; PostgreSQL and Redis remain private to the Docker network.
+- Environment contract: the backend must receive the container service names (`postgres`, `redis`) rather than `localhost`; browser-facing URLs use `http://localhost:3000` and `http://localhost:4000` on the host.
 - Migration repeatability: running the backend startup command twice must leave the database in the same migrated state without creating duplicate migration effects.
 - Secret and build hygiene: `.env` must not enter the build context or Git status, while the application images must still build from a clean checkout.
 - Auth configuration consistency: every existing JWT consumer must read the single `JWT_SECRET` variable, and startup errors must identify only the missing variable name, never its value.
@@ -74,7 +74,7 @@ FRONTEND_ORIGIN=http://localhost:3000
 NEXT_PUBLIC_API_URL=http://localhost:4000
 ~~~
 
-Document that `FRONTEND_ORIGIN` and `NEXT_PUBLIC_API_URL` must use the host LAN IP, for example `http://192.168.1.10:3000` and `http://192.168.1.10:4000`, when testing from another device.
+Document that `FRONTEND_ORIGIN=http://localhost:3000` and `NEXT_PUBLIC_API_URL=http://localhost:4000` are used by the browser on the same host. Access from other devices on the LAN is out of scope.
 
 - [ ] **Step 3: Implement `postgres` and `redis` services**
 
@@ -93,8 +93,8 @@ In `docker-compose.yml`:
 
 Configure:
 
-- backend port mapping `4000:4000`;
-- frontend port mapping `3000:3000`;
+- backend port mapping `127.0.0.1:4000:4000`;
+- frontend port mapping `127.0.0.1:3000:3000`;
 - backend `PORT=4000`, `HOST=0.0.0.0`;
 - backend `DATABASE_URL` pointing to service `postgres`;
 - backend `DATABASE_URL` uses `postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public` at runtime;
@@ -180,7 +180,7 @@ Use `node:22-alpine` with this sequence:
 9. expose port `4000`;
 10. use `npm run start:prod` as the default command.
 
-The Compose command must run `npx prisma migrate deploy` before `npm run start:prod`.
+The Compose command must run `npx prisma migrate deploy` before replacing the shell with `node dist/main` via `exec`.
 
 Remove the incompatible `ignoreDeprecations: "6.0"` setting from `messenger-backend/tsconfig.json`; the locked TypeScript 5.x compiler rejects that value before compiling the application.
 
@@ -340,7 +340,7 @@ git add messenger-backend/src/health messenger-backend/src/configure-app.ts mess
 git commit -m "feat: add backend health and security configuration"
 ~~~
 
-### Task 4: Wire migrations, readiness checks, documentation, and LAN smoke test
+### Task 4: Wire migrations, readiness checks, documentation, and local smoke test
 
 **Files:**
 - Create: `README.md`
@@ -348,7 +348,7 @@ git commit -m "feat: add backend health and security configuration"
 
 **Interfaces:**
 - Consumes: Docker images from Task 2 and `GET /health` from Task 3.
-- Produces: a documented clean-start workflow, idempotent Prisma migration startup, container health status, and a LAN smoke-test procedure.
+- Produces: a documented clean-start workflow, idempotent Prisma migration startup, container health status, and a localhost smoke-test procedure.
 
 - [ ] **Step 1: Write the startup smoke-test checklist**
 
@@ -380,7 +380,7 @@ Expected results:
 Set the backend Compose command to run:
 
 ~~~text
-npx prisma migrate deploy && npm run start:prod
+npx prisma migrate deploy && exec node dist/main
 ~~~
 
 The command must use the container `DATABASE_URL` pointing at `postgres`, not `localhost`. Re-running the command must not create a second set of migrations.
@@ -404,9 +404,9 @@ Create `README.md` with:
 3. local startup command;
 4. how to inspect logs and service status;
 5. how to stop the stack;
-6. how to set `FRONTEND_ORIGIN` and `NEXT_PUBLIC_API_URL` to the host LAN IP;
-7. how to open `http://<LAN_IP>:3000` from a second device;
-8. warning that PostgreSQL and Redis are local infrastructure services and are not intended for LAN access;
+6. local browser URLs `http://localhost:3000` and `http://localhost:4000`;
+7. that host ports bind to `127.0.0.1` and access from another LAN device is not supported;
+8. that PostgreSQL and Redis are private to the Docker network and are inspected through `docker compose exec`;
 9. the Phase 0 auth boundary: no cookies are issued yet; the later HttpOnly-cookie phase must use `HttpOnly`, `SameSite`, production-only `Secure`, exact Origin validation, CSRF protection for mutations, and an explicitly documented Socket.IO handshake policy.
 
 - [ ] **Step 5: Run the full smoke test**
@@ -445,17 +445,17 @@ Expected:
 - After obtaining the backend image ID from `docker compose images backend`, `docker image history <IMAGE_ID> --no-trunc` contains no real database, JWT, or other secret value.
 - The README contains all five future cookie/security boundary terms.
 
-- [ ] **Step 6: Run the LAN smoke test**
+- [ ] **Step 6: Run the localhost-only smoke test**
 
-Set both browser-facing URLs in `.env` to the host LAN IP, restart the stack, and open `http://<LAN_IP>:3000` from a second device on the same network.
+Start the stack and open `http://localhost:3000` on the same host. Confirm the published ports are bound to `127.0.0.1` and do not accept connections through the host LAN IP.
 
-Expected: the Next.js starter page loads from the second device. If the host firewall blocks the ports, document the required inbound rules instead of exposing PostgreSQL or Redis.
+Expected: the Next.js starter page loads locally. No inbound firewall rules are needed; PostgreSQL and Redis remain private to Docker.
 
 - [ ] **Step 7: Commit the runnable foundation**
 
 ~~~powershell
 git add README.md docker-compose.yml
-git commit -m "docs: document local stack and LAN startup"
+git commit -m "docs: document localhost-only stack startup"
 ~~~
 
 ## Phase 0 completion checklist
@@ -467,9 +467,9 @@ git commit -m "docs: document local stack and LAN startup"
 - [ ] `GET /health` returns the documented response.
 - [ ] CORS allows exactly the configured frontend origin with credentials and rejects an untrusted origin.
 - [ ] Existing JWT consumers use one `JWT_SECRET` variable, with no secret value in errors or image history.
-- [ ] The frontend is reachable on port `3000` from another LAN device.
-- [ ] PostgreSQL and Redis are not exposed to the LAN.
+- [ ] Frontend and backend are reachable through localhost on the host computer only.
+- [ ] PostgreSQL and Redis are not published to host ports.
 - [ ] Runtime containers use `NODE_ENV=production` and the non-root `node` user.
-- [ ] Root README documents local and LAN startup.
+- [ ] Root README documents local-only startup.
 - [ ] All Phase 0 commits are present and the working tree is clean.
 
