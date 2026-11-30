@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Complete the MVP Extended features: typing indicators, active-chat highlighting, persisted light/dark theme use, Unicode emoji, a dedicated Favorites chat, and in-app visual/sound notifications.
+**Goal:** Complete the MVP Extended features and align the shared shell with `Makets/home-menu.png` and `Makets/profile-modal.png`: typing indicators, active-chat highlighting, persisted light/dark theme, Unicode emoji, Favorites, in-app notifications, profile editing, and account settings.
 
 **Architecture:** Reuse the authenticated shared Socket.IO provider from phase 5 and the user rooms introduced in phase 4. Persist Favorites as a distinct one-user chat with a unique owner, keep typing state temporary, and send minimal post-commit notification events to authenticated recipient user rooms. Reuse the existing account theme and `notificationsEnabled` preferences.
 
@@ -67,7 +67,8 @@
 - `frontend/components/realtime-provider.tsx`: extend the existing provider with typing state and authenticated message-notification handling.
 - `frontend/app/chats/page.tsx`, `frontend/app/chats/[chatId]/page.tsx`, `frontend/components/chat-list.tsx`, `frontend/components/chat-view.tsx`, `frontend/app/globals.css`: Favorites creation before list loading, active-chat highlight, typing UI, Unicode message input/display, and chat styling in both themes.
 - New `frontend/components/notification-center.tsx`, `frontend/lib/notifications.ts`: accessible in-app toast and local Web Audio tone.
-- Existing `frontend/components/theme-provider.tsx` and `frontend/components/account-settings-form.tsx`: reuse the persisted theme and notification preferences; this phase does not change their API or UI.
+- Existing `frontend/components/theme-provider.tsx` and `frontend/components/account-settings-form.tsx`: reuse persisted theme and notification preferences; the UI may be rearranged to fit the mockups, but the API fields and persistence remain unchanged.
+- `frontend/components/app-shell.tsx`, `frontend/components/profile-modal.tsx`, `frontend/components/account-settings-form.tsx`, and `frontend/app/globals.css`: extend the Phase 4 shell/menu and profile modal to match `Makets/home-menu.png` and `Makets/profile-modal.png`; expose existing theme and notification settings, edit the display name through the existing profile API, and keep username read-only. Do not add avatar upload here; it belongs to Phase 7.
 - `docker-compose.phase4-test.yml`: add an isolated `swiftalk_phase6_test` database URL and Redis logical database 2 for the phase 6 E2E runner.
 - Root, backend, and frontend README files: document Favorites, typing, emoji, theme, in-app notifications, settings behavior, and the no-push boundary.
 
@@ -118,19 +119,21 @@
 ### Task 3: Finish the phase 6 chat experience
 
 **Files:**
-- Modify: `frontend/components/chat-list.tsx`, `frontend/components/chat-view.tsx`, `frontend/app/globals.css`
+- Modify: `frontend/components/app-shell.tsx`, `frontend/components/profile-modal.tsx`, `frontend/components/account-settings-form.tsx`, `frontend/components/theme-provider.tsx`, `frontend/components/chat-list.tsx`, `frontend/components/chat-view.tsx`, `frontend/app/globals.css`
 - Modify/test: `messenger-backend/src/messages/messages.service.spec.ts`
 
 **Interfaces:**
 - Consumes: phase 3 message/chat contracts, phase 5 `PeerPresence`, Task 2 `ChatSummary.kind`, and the existing persisted `CurrentUser.theme`.
-- Produces: active chat row marked with `aria-current="page"`; the selected route and chat surfaces render correctly in both saved themes; standard Unicode emoji remain plain-text message content.
+- Produces: the Phase 4 shell/menu and profile modal aligned with the provided mockups; active chat row marked with `aria-current="page"`; existing profile/settings controls connected to existing API and persistence; standard Unicode emoji remain plain-text message content.
 
 - [ ] **Step 1: Add backend message tests** named `persists_unicode_emoji_sequences_unchanged` and `persists_html_like_message_content_unchanged`. Use skin-tone, variation-selector, and joined family emoji samples plus `<script>` text; assert the persisted content exactly matches each original string.
 - [ ] **Step 2: Run the new message tests** with `cd messenger-backend; npm test -- --runInBand messages.service.spec.ts`; expect both persistence cases to pass because the message service stores plain text without transforming content.
 - [ ] **Step 3: Update the chat list** to derive the selected chat from the current route, add a visible selected style and `aria-current`, and keep Favorites visually distinct without changing direct-chat ordering rules beyond pinning Favorites first.
-- [ ] **Step 4: Apply the existing theme to chat UI.** Use the root theme tokens and existing `ThemeProvider` state for selected rows, typing text, message bubbles, inputs, and focus states. Keep contrast readable in light and dark themes; leave the existing theme provider, account settings UI, API, and persistence unchanged.
-- [ ] **Step 5: Preserve Unicode message content** through the normal composer, Socket.IO acknowledgement, broadcast, and history display. Keep plain-text React rendering and the existing 1–4000 character validation. Do not add an emoji picker or package; support the operating system's standard emoji keyboard/input.
-- [ ] **Step 6: Verify Task 3** with `cd messenger-backend; npm test -- --runInBand messages.service.spec.ts`; `cd messenger-backend; npm run build`; `cd frontend; npm run lint`; and `cd frontend; npm run build`. Expect the Unicode and literal-text checks to pass.
+- [ ] **Step 4: Extend the shell menu and profile modal** to match the menu/profile structure in the mockups: provide navigation to profile, Favorites, settings, theme toggle, and logout; display name, read-only username, and Phase 5 presence; open/close the modal accessibly and retain a clear route back to chats. Keep layout responsive and avoid enabling controls that have no implemented action.
+- [ ] **Step 5: Connect existing profile/settings behavior.** Allow display-name editing through the existing authenticated profile update API; keep username read-only because the current API does not support username changes. Expose `notificationsEnabled` and theme preferences using the existing settings endpoint and persistence; do not add fields, endpoints, or a second source of state.
+- [ ] **Step 6: Apply the existing theme to shell and chat UI.** Use root theme tokens and `ThemeProvider` state for menu, profile modal, selected rows, typing text, message bubbles, inputs, and focus states. Keep contrast readable in both themes and preserve saved preference across reload.
+- [ ] **Step 7: Preserve Unicode message content** through the normal composer, Socket.IO acknowledgement, broadcast, and history display. Keep plain-text React rendering and the existing 1–4000 character validation. Do not add an emoji picker or package; support the operating system's standard emoji keyboard/input.
+- [ ] **Step 8: Verify Task 3** with `cd messenger-backend; npm test -- --runInBand messages.service.spec.ts`; `cd messenger-backend; npm run build`; `cd frontend; npm run lint`; and `cd frontend; npm run build`. Expect the Unicode/literal-text checks, shell actions, and existing preference persistence to pass.
 
 ### Task 4: Add private in-app message notifications
 

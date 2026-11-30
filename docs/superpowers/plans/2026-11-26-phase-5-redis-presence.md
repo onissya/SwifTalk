@@ -60,7 +60,7 @@
 - `messenger-backend/src/chat/chat.gateway.ts`, `src/chat/chat.gateway.spec.ts`: replace the in-memory online-user map, register/unregister socket leases, accept server-validated heartbeats, and implement `leave_chat`.
 - `messenger-backend/src/chat/chat.service.ts`, `src/chat/chat.service.spec.ts`: batch peer presence for authenticated `GET /chat/user` summaries without changing existing fields or exposing private user data.
 - `frontend/app/chats/layout.tsx` (new), `frontend/components/realtime-provider.tsx` (new), `frontend/lib/realtime.ts`, `frontend/lib/api.ts`, `frontend/lib/types.ts`: shared authenticated socket lifecycle, typed presence events, and presence types.
-- `frontend/components/chat-list.tsx`, `frontend/components/chat-view.tsx`: show online/offline/last-seen state and consume the shared socket; leave/rejoin chat rooms on route changes and reconnect.
+- `frontend/components/chat-list.tsx`, `frontend/components/chat-view.tsx`, `frontend/components/profile-modal.tsx`: show peer online/offline/last-seen state in chat rows and the active conversation header, and the current authenticated session's online state in the own-profile modal; consume the shared socket and leave/rejoin rooms on route changes and reconnect.
 - New `messenger-backend/test/presence.e2e-spec.ts`: guarded end-to-end presence tests using the dedicated PostgreSQL and Redis test databases.
 - `messenger-backend/Dockerfile`: add a test image target that retains dev dependencies for Jest and `socket.io-client`, without changing the production runtime image.
 - `messenger-backend/test/auth-users.e2e-spec.ts`: require the explicit phase test database URL and load `AppModule` only after validating that it targets `swiftalk_phase5_test`.
@@ -142,8 +142,10 @@
 ### Task 5: Share the authenticated socket across the chat area
 
 **Files:**
-- Create: `frontend/app/chats/layout.tsx`, `frontend/components/realtime-provider.tsx`
+- Modify: `frontend/app/chats/layout.tsx` to add the shared authenticated `RealtimeProvider` around the existing Phase 4 app shell
+- Create: `frontend/components/realtime-provider.tsx`
 - Modify: `frontend/components/chat-list.tsx`, `frontend/components/chat-view.tsx`, `frontend/lib/realtime.ts`, `frontend/lib/types.ts`, `frontend/lib/api.ts`
+- Modify: `frontend/components/profile-modal.tsx`
 
 **Interfaces:**
 - `RealtimeProvider` calls `getCurrentUser()` and opens one cookie-credentialed Socket.IO connection per browser tab only after authentication succeeds; it exposes typed `joinChat`, `leaveChat`, `sendMessage`, `readMessages`, and presence subscription APIs to chat components. On a transition event for a listed peer, refetch `getUserChats()` and use its Redis-backed snapshot instead of assuming event order is current; refetch after reconnect as well.
@@ -153,8 +155,8 @@
 - [ ] **Step 2: Start heartbeat after `connect`** with one immediate `presence_heartbeat` and a 15-second interval; clear the interval on disconnect/unmount and resume after reconnect.
 - [ ] **Step 3: Move chat operations into the provider** and have `ChatView` join its active room, await leaving the previous room before joining another, and rejoin on reconnect. Keep phase 4 message ACK, read receipt, dedupe, and HTTP-history recovery behavior.
 - [ ] **Step 4: Listen to presence transition events** by `userId`; when the event concerns a peer in the chat summaries, refetch `getUserChats()` and replace that peer's status from the returned snapshot. This keeps delayed/retried offline events from marking an already-online peer offline. Refetch after reconnect to repair missed transitions.
-- [ ] **Step 5: Render peer presence** in chat-list rows and the active conversation header: “В сети” for online, a localized last-seen time for offline with a timestamp, “Не в сети” when no timestamp exists, and a neutral unavailable state for `unknown`.
-- [ ] **Step 6: Run** `cd frontend; npm run lint` and `cd frontend; npm run build`; expect both chat routes to work with cookies, route changes to leave rooms, and history/message delivery to remain intact.
+- [ ] **Step 5: Render peer presence** in chat-list rows and the active conversation header: “В сети” for online, a localized last-seen time for offline with a timestamp, “Не в сети” when no timestamp exists, and a neutral unavailable state for `unknown`. In the own-profile modal, show “В сети” only while the current authenticated shared socket is connected; do not present the user's own persisted `lastSeenAt` as current online status.
+- [ ] **Step 6: Run** `cd frontend; npm run lint` and `cd frontend; npm run build`; expect chat routes and profile modal to consume presence without opening another socket, route changes to leave rooms, and history/message delivery to remain intact.
 
 ### Task 6: Isolate the E2E environment and verify presence transitions
 
