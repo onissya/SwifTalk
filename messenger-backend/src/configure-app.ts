@@ -71,7 +71,7 @@ export function configureApp(
   app.useGlobalFilters(new ApiExceptionFilter());
   app.enableCors({
     credentials: true,
-    methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
     origin: allowConfiguredOrigin(frontendOrigin),
   });

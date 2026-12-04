@@ -23,6 +23,8 @@ COPY --from=production-deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/prisma ./prisma
 COPY --from=build --chown=node:node /app/prisma.config.ts ./prisma.config.ts
+RUN mkdir -p /app/uploads && chown node:node /app/uploads && chmod 700 /app/uploads
+ENV UPLOAD_STORAGE_DIR=/app/uploads
 USER node
 
 EXPOSE 4000

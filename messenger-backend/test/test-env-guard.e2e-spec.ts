@@ -1,6 +1,8 @@
 import {
   assertDedicatedPhase6DatabaseUrl,
   assertDedicatedPhase6RedisUrl,
+  assertDedicatedPhase7DatabaseUrl,
+  assertDedicatedPhase7RedisUrl,
   assertDedicatedTestDatabaseUrl,
   assertDedicatedTestRedisUrl,
 } from './test-env-guard';
@@ -61,6 +63,25 @@ describe('isolated E2E environment guards', () => {
     ).toThrow();
     expect(() =>
       assertDedicatedPhase6RedisUrl('redis://redis:6379/1'),
+    ).toThrow();
+  });
+
+  it('accepts only the phase 7 database and Redis logical database 3', () => {
+    expect(() =>
+      assertDedicatedPhase7DatabaseUrl(
+        'postgresql://test:secret@postgres:5432/swiftalk_phase7_test?schema=public',
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertDedicatedPhase7RedisUrl('redis://redis:6379/3'),
+    ).not.toThrow();
+    expect(() =>
+      assertDedicatedPhase7DatabaseUrl(
+        'postgresql://test:secret@postgres:5432/swiftalk?schema=public',
+      ),
+    ).toThrow();
+    expect(() =>
+      assertDedicatedPhase7RedisUrl('redis://redis:6379/0'),
     ).toThrow();
   });
 });

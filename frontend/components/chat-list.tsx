@@ -11,6 +11,7 @@ import {
 import { useRealtime } from "@/components/realtime-provider";
 import { formatPresence } from "@/lib/presence";
 import type { ChatMessage, ChatSummary } from "@/lib/types";
+import { Avatar } from "@/components/private-image";
 
 function sortChats(chats: ChatSummary[]) {
   return [...chats].sort(
@@ -27,7 +28,7 @@ function applyMessage(chats: ChatSummary[], message: ChatMessage) {
       chat.chatId === message.chatId
         ? {
             ...chat,
-            lastMessage: message.content,
+            lastMessage: message.attachment ? "Фото" : message.content,
             lastMessageAt: message.createdAt,
             unreadMessages: 0,
           }
@@ -148,13 +149,22 @@ export function ChatList() {
                   pathname === `/chats/${chat.chatId}` ? "page" : undefined
                 }
               >
-                <span className="avatar chat-avatar" aria-hidden="true">
-                  {chat.kind === "FAVORITES"
-                    ? "★"
-                    : (chat.peer?.name || chat.peer?.username || "?")
-                        .slice(0, 1)
-                        .toUpperCase()}
-                </span>
+                <Avatar
+                  className="chat-avatar"
+                  src={chat.peer?.avatarUrl ?? null}
+                  fallback={
+                    chat.kind === "FAVORITES"
+                      ? "★"
+                      : (chat.peer?.name || chat.peer?.username || "?")
+                          .slice(0, 1)
+                          .toUpperCase()
+                  }
+                  label={
+                    chat.kind === "FAVORITES"
+                      ? "Избранное"
+                      : chat.peer?.name || chat.peer?.username || "Пользователь"
+                  }
+                />
                 <span className="chat-list-copy">
                   <strong>
                     {chat.kind === "FAVORITES"

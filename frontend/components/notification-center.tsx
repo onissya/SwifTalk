@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   notifyChatListRefresh,
@@ -10,7 +11,8 @@ import { playNotificationTone } from "@/lib/notifications";
 import { useRealtime } from "@/components/realtime-provider";
 
 export function NotificationCenter() {
-  const { socket, currentUser, activeChatId } = useRealtime();
+  const { socket, currentUser } = useRealtime();
+  const pathname = usePathname();
   const [toast, setToast] = useState<MessageNotification | null>(null);
   const seen = useRef(new Set<number>());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -26,7 +28,7 @@ export function NotificationCenter() {
       }
       notifyChatListRefresh();
       const isVisibleChat =
-        activeChatId === notification.chatId &&
+        pathname === `/chats/${notification.chatId}` &&
         document.visibilityState === "visible";
       if (!currentUser?.notificationsEnabled || isVisibleChat) return;
       setToast(notification);
@@ -36,7 +38,7 @@ export function NotificationCenter() {
     return () => {
       socket.off("message_notification", onNotification);
     };
-  }, [activeChatId, currentUser, socket]);
+  }, [currentUser, pathname, socket]);
 
   useEffect(() => {
     if (!toast) return;

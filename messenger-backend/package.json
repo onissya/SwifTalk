@@ -44,6 +44,7 @@
     "dotenv": "^17.3.1",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
+    "multer": "^2.5.0",
     "passport-jwt": "^4.0.1",
     "passport-local": "^1.0.0",
     "pg-connection-string": "^2.11.0",
@@ -51,6 +52,7 @@
     "redis": "^5.8.3",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
+    "sharp": "^0.35.6",
     "socket.io": "^4.8.3"
   },
   "devDependencies": {
@@ -64,6 +66,7 @@
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^5.0.0",
     "@types/jest": "^30.0.0",
+    "@types/multer": "^2.3.0",
     "@types/node": "^22.10.7",
     "@types/passport-jwt": "^4.0.1",
     "@types/passport-local": "^1.0.38",

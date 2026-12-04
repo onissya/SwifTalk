@@ -12,35 +12,37 @@ enum Theme {
 }
 
 model User {
-  id       Int        @id @default(autoincrement())
-  email    String     @unique
-  username String     @unique
-  name     String?
-  password String
-  theme    Theme   @default(LIGHT)
-  notificationsEnabled Boolean @default(true)
-  lastSeenAt DateTime?
+  id                   Int       @id @default(autoincrement())
+  email                String    @unique
+  username             String    @unique
+  name                 String?
+  password             String
+  theme                Theme     @default(LIGHT)
+  notificationsEnabled Boolean   @default(true)
+  lastSeenAt           DateTime?
+  avatarStorageKey     String?   @unique
+  avatarMimeType       String?
+  avatarSizeBytes      Int?
 
-  chats    ChatParticipants[]
-  messages Messages[]
-  favoriteChat Chat? @relation("FavoriteChatOwner")
+  chats        ChatParticipants[]
+  messages     Messages[]
+  favoriteChat Chat?              @relation("FavoriteChatOwner")
 }
 
 model Chat {
-  id           Int        @id @default(autoincrement())
-  name         String     
-  createdAt    DateTime   @default(now())
-  lastMessageAt DateTime?
-  directPairKey String?    @unique
-  favoriteOwnerId Int? @unique
-  favoriteOwner User? @relation("FavoriteChatOwner", fields: [favoriteOwnerId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  id              Int       @id @default(autoincrement())
+  name            String
+  createdAt       DateTime  @default(now())
+  lastMessageAt   DateTime?
+  directPairKey   String?   @unique
+  favoriteOwnerId Int?      @unique
+  favoriteOwner   User?     @relation("FavoriteChatOwner", fields: [favoriteOwnerId], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
   participants ChatParticipants[]
   messages     Messages[]
 }
 
 model ChatParticipants {
-  
   userId Int
   chatId Int
 
@@ -53,14 +55,23 @@ model ChatParticipants {
 }
 
 model Messages {
-  id        Int      @id @default(autoincrement())
-  content   String
-  sender    User     @relation(fields: [senderId], references: [id])
-  senderId  Int
-  chat      Chat     @relation(fields: [chatId], references: [id])
-  chatId    Int
-  createdAt DateTime @default(now())
-
+  id         Int                @id @default(autoincrement())
+  content    String
+  sender     User               @relation(fields: [senderId], references: [id])
+  senderId   Int
+  chat       Chat               @relation(fields: [chatId], references: [id])
+  chatId     Int
+  createdAt  DateTime           @default(now())
+  attachment MessageAttachment?
 
   @@index([chatId, id])
+}
+
+model MessageAttachment {
+  id         Int      @id @default(autoincrement())
+  messageId  Int      @unique
+  storageKey String   @unique
+  mimeType   String
+  sizeBytes  Int
+  message    Messages @relation(fields: [messageId], references: [id], onDelete: Cascade)
 }

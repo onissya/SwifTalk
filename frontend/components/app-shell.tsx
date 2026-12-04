@@ -10,6 +10,7 @@ import { ChatList } from "@/components/chat-list";
 import { UserSearch } from "@/components/user-search";
 import { ProfileModal } from "@/components/profile-modal";
 import { useRealtime } from "@/components/realtime-provider";
+import { Avatar } from "@/components/private-image";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { connected, updateCurrentUser } = useRealtime();
@@ -17,6 +18,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [avatarRevision, setAvatarRevision] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuError, setMenuError] = useState("");
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -29,6 +31,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const handleUserChange = useCallback(
     (updated: CurrentUser) => {
       setUser(updated);
+      setAvatarRevision((revision) => revision + 1);
       updateCurrentUser(updated);
     },
     [updateCurrentUser],
@@ -124,11 +127,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           aria-label="Мой профиль"
           aria-haspopup="dialog"
         >
-          <span className="avatar">
-            {user
-              ? (user.name || user.username).slice(0, 1).toUpperCase()
-              : "…"}
-          </span>
+          <Avatar
+            src={user?.avatarUrl ?? null}
+            fallback={user ? (user.name || user.username).slice(0, 1).toUpperCase() : "…"}
+            label={user ? user.name || user.username : "Профиль"}
+            refreshKey={avatarRevision}
+          />
         </button>
       </aside>
 
@@ -185,9 +189,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     setProfileOpen(true);
                   }}
                 >
-                  <span className="avatar" aria-hidden="true">
-                    {(user.name || user.username).slice(0, 1).toUpperCase()}
-                  </span>
+                  <Avatar
+                    src={user.avatarUrl}
+                    fallback={(user.name || user.username).slice(0, 1).toUpperCase()}
+                    label={user.name || user.username}
+                    refreshKey={avatarRevision}
+                  />
                   <span>
                     <strong>{user.name || user.username}</strong>
                     <small>Мой профиль</small>

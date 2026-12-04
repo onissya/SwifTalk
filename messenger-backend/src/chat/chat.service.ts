@@ -158,6 +158,7 @@ export class ChatService {
                     username: true,
                     name: true,
                     lastSeenAt: true,
+                    avatarStorageKey: true,
                   },
                 },
               },
@@ -165,7 +166,10 @@ export class ChatService {
             messages: {
               orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
               take: 1,
-              select: { content: true },
+              select: {
+                content: true,
+                attachment: { select: { id: true } },
+              },
             },
           },
         },
@@ -209,7 +213,10 @@ export class ChatService {
           kind: 'FAVORITES' as const,
           peer: null,
           peerLastReadMessageId: null,
-          lastMessage: p.chat.messages[0]?.content ?? null,
+          lastMessage: p.chat.messages[0]
+            ? p.chat.messages[0].content ||
+              (p.chat.messages[0].attachment ? 'Фото' : '')
+            : null,
           lastMessageAt: p.chat.lastMessageAt,
           unreadMessages: 0,
         };
@@ -219,6 +226,9 @@ export class ChatService {
         id: peerParticipant.user.id,
         username: peerParticipant.user.username,
         name: peerParticipant.user.name,
+        avatarUrl: peerParticipant.user.avatarStorageKey
+          ? `/users/${encodeURIComponent(peerParticipant.user.username)}/avatar`
+          : null,
       };
       const snapshot = presence.get(peerParticipant.user.id) ?? {
         status: 'unknown' as const,
@@ -235,7 +245,10 @@ export class ChatService {
           },
         },
         peerLastReadMessageId: peerParticipant.lastReadMessageId,
-        lastMessage: p.chat.messages[0]?.content ?? null,
+        lastMessage: p.chat.messages[0]
+          ? p.chat.messages[0].content ||
+            (p.chat.messages[0].attachment ? 'Фото' : '')
+          : null,
         lastMessageAt: p.chat.lastMessageAt,
         unreadMessages: unreadMap.get(p.chatId) ?? 0,
       };

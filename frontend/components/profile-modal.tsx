@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { ChangeEvent, useEffect, useRef, useState } from "react";
 import type { CurrentUser } from "@/lib/types";
 import { Icon } from "@/components/icons";
 import { AccountSettingsForm } from "@/components/account-settings-form";
+import { Avatar } from "@/components/private-image";
+import { removeProfileAvatar, uploadProfileAvatar } from "@/lib/api";
 
 export function ProfileModal({
   user,
@@ -19,6 +21,46 @@ export function ProfileModal({
 }) {
   const dialog = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const avatarInput = useRef<HTMLInputElement>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState("");
+  const [avatarRevision, setAvatarRevision] = useState(0);
+
+  async function changeAvatar(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    if (file.size > 10_000_000) {
+      setAvatarError("Фото не должно превышать 10 МБ.");
+      return;
+    }
+    setAvatarBusy(true);
+    setAvatarError("");
+    try {
+      onUserChange(await uploadProfileAvatar(file));
+      setAvatarRevision((revision) => revision + 1);
+    } catch (reason) {
+      setAvatarError(
+        reason instanceof Error ? reason.message : "Не удалось загрузить фото.",
+      );
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
+  async function removeAvatar() {
+    setAvatarBusy(true);
+    setAvatarError("");
+    try {
+      onUserChange(await removeProfileAvatar());
+    } catch (reason) {
+      setAvatarError(
+        reason instanceof Error ? reason.message : "Не удалось удалить фото.",
+      );
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
 
   useEffect(() => {
     closeButton.current?.focus();
@@ -71,12 +113,56 @@ export function ProfileModal({
         >
           <Icon name="close" />
         </button>
-        <span className="avatar profile-avatar" aria-hidden="true">
-          {(user.name || user.username).slice(0, 1).toUpperCase()}
-        </span>
+        <Avatar
+          className="profile-avatar"
+          src={user.avatarUrl}
+          fallback={(user.name || user.username).slice(0, 1).toUpperCase()}
+          label={user.name || user.username}
+          refreshKey={avatarRevision}
+        />
+        <input
+          ref={avatarInput}
+          className="sr-only"
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          onChange={changeAvatar}
+          aria-label="Выбрать фото профиля"
+        />
+        <div className="avatar-actions">
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => avatarInput.current?.click()}
+            disabled={avatarBusy}
+          >
+            {avatarBusy
+              ? "Сохраняем…"
+              : user.avatarUrl
+                ? "Изменить фото"
+                : "Добавить фото"}
+          </button>
+          {user.avatarUrl && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={removeAvatar}
+              disabled={avatarBusy}
+            >
+              Удалить фото
+            </button>
+          )}
+        </div>
+        {avatarError && (
+          <p className="error" role="alert">
+            {avatarError}
+          </p>
+        )}
         <h2 id="profile-heading">{user.name || user.username}</h2>
         <p className="profile-email">{user.email}</p>
-        <p className={`profile-presence${online ? " is-online" : ""}`} role="status">
+        <p
+          className={`profile-presence${online ? " is-online" : ""}`}
+          role="status"
+        >
           <span aria-hidden="true" />
           {online ? "В сети" : "Не в сети"}
         </p>

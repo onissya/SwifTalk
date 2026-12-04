@@ -5,6 +5,7 @@ import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import type { CurrentUser, PublicUser } from "@/lib/types";
 import { Icon } from "@/components/icons";
+import { Avatar } from "@/components/private-image";
 
 export function UserSearch({ compact = false }: { compact?: boolean }) {
   const [query, setQuery] = useState("");
@@ -83,8 +84,20 @@ export function UserSearch({ compact = false }: { compact?: boolean }) {
           {users.map((user) => (
             <li key={user.id}>
               <Link href={`/users/${encodeURIComponent(user.username)}`}>
-                <strong>{user.name || user.username}</strong>
-                <span>@{user.username}</span>
+                <span className="user-result">
+                  <Avatar
+                    className="user-search-avatar"
+                    src={user.avatarUrl}
+                    fallback={(user.name || user.username)
+                      .slice(0, 1)
+                      .toUpperCase()}
+                    label={user.name || user.username}
+                  />
+                  <span className="user-result-copy">
+                    <strong>{user.name || user.username}</strong>
+                    <small>@{user.username}</small>
+                  </span>
+                </span>
               </Link>
             </li>
           ))}

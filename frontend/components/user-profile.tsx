@@ -10,6 +10,7 @@ import {
   getUserChats,
 } from "@/lib/api";
 import type { CurrentUser, PublicUser } from "@/lib/types";
+import { Avatar } from "@/components/private-image";
 
 export function UserProfile({ username }: { username: string }) {
   const router = useRouter();
@@ -95,9 +96,12 @@ export function UserProfile({ username }: { username: string }) {
       {user ? (
         <>
           <div className="public-profile-identity">
-            <span className="avatar public-profile-avatar" aria-hidden="true">
-              {(user.name || user.username).slice(0, 1).toUpperCase()}
-            </span>
+            <Avatar
+              className="public-profile-avatar"
+              src={user.avatarUrl}
+              fallback={(user.name || user.username).slice(0, 1).toUpperCase()}
+              label={user.name || user.username}
+            />
             <div className="public-profile-copy">
               <p className="eyebrow">Профиль пользователя</p>
               <h1>{user.name || user.username}</h1>

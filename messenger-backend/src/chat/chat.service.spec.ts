@@ -155,6 +155,7 @@ describe('ChatService.getUserChats', () => {
     username: 'user_two',
     name: 'User Two',
     lastSeenAt,
+    avatarStorageKey: null,
   };
   const chatRows = [
     {
@@ -164,7 +165,9 @@ describe('ChatService.getUserChats', () => {
         createdAt: new Date('2026-11-20T12:00:00.000Z'),
         lastMessageAt,
         participants: [{ user: peer, lastReadMessageId: 8 }],
-        messages: [{ content: 'latest', createdAt: lastMessageAt }],
+        messages: [
+          { content: 'latest', attachment: null, createdAt: lastMessageAt },
+        ],
       },
     },
   ];
@@ -197,6 +200,7 @@ describe('ChatService.getUserChats', () => {
           id: peer.id,
           username: peer.username,
           name: peer.name,
+          avatarUrl: null,
           presence: { status: 'online', lastSeenAt: lastSeenAt.toISOString() },
         },
         peerLastReadMessageId: 8,
@@ -257,6 +261,7 @@ describe('ChatService.getUserChats', () => {
                     username: true,
                     name: true,
                     lastSeenAt: true,
+                    avatarStorageKey: true,
                   },
                 },
               },
@@ -264,7 +269,10 @@ describe('ChatService.getUserChats', () => {
             messages: {
               orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
               take: 1,
-              select: { content: true },
+              select: {
+                content: true,
+                attachment: { select: { id: true } },
+              },
             },
           },
         },
@@ -285,7 +293,13 @@ describe('ChatService.getUserChats', () => {
                 createdAt: new Date('2026-11-30T12:00:00.000Z'),
                 lastMessageAt,
                 participants: [],
-                messages: [{ content: 'saved note', createdAt: lastMessageAt }],
+                messages: [
+                  {
+                    content: 'saved note',
+                    attachment: null,
+                    createdAt: lastMessageAt,
+                  },
+                ],
               },
             },
           ]),

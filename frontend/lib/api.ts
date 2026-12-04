@@ -27,7 +27,11 @@ export async function apiFetch<T>(
 ): Promise<T> {
   const method = (options.method ?? "GET").toUpperCase();
   const headers = new Headers(options.headers);
-  if (options.body && !headers.has("Content-Type"))
+  if (
+    options.body &&
+    !(typeof FormData !== "undefined" && options.body instanceof FormData) &&
+    !headers.has("Content-Type")
+  )
     headers.set("Content-Type", "application/json");
   if (!["GET", "HEAD", "OPTIONS"].includes(method))
     headers.set("X-CSRF-Token", await getCsrfToken());
@@ -94,6 +98,53 @@ export function sendChatMessage(
     method: "POST",
     body: JSON.stringify({ chatId, content }),
   });
+}
+
+export function uploadChatImage(
+  chatId: number,
+  file: File,
+): Promise<ChatMessage> {
+  const body = new FormData();
+  body.append("file", file);
+  return apiFetch<ChatMessage>(
+    `/messages/chat/${encodeURIComponent(String(chatId))}/image`,
+    { method: "POST", body },
+  );
+}
+
+export function uploadProfileAvatar(file: File): Promise<CurrentUser> {
+  const body = new FormData();
+  body.append("file", file);
+  return apiFetch<CurrentUser>("/users/me/avatar", { method: "POST", body });
+}
+
+export function removeProfileAvatar(): Promise<CurrentUser> {
+  return apiFetch<CurrentUser>("/users/me/avatar", { method: "DELETE" });
+}
+
+export async function fetchPrivateImage(path: string, signal: AbortSignal) {
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  if (
+    !/^\/(?:messages\/attachments\/[1-9]\d*|users\/[A-Za-z0-9_.-]+\/avatar)$/.test(
+      normalizedPath,
+    )
+  )
+    throw new Error("Invalid image path");
+  const response = await fetch(`${baseUrl}${normalizedPath}`, {
+    credentials: "include",
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok) throw new Error("Image unavailable");
+  const mimeType = response.headers.get("content-type")?.split(";")[0];
+  if (
+    !(["image/jpeg", "image/png", "image/webp"] as const).includes(
+      mimeType as "image/jpeg" | "image/png" | "image/webp",
+    )
+  ) {
+    throw new Error("Unsupported image format");
+  }
+  return response.blob();
 }
 
 export function markChatRead(

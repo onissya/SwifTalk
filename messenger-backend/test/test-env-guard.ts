@@ -77,3 +77,30 @@ export function assertDedicatedPhase6RedisUrl(value: string): void {
     throw new Error('REDIS_URL must target local Redis logical database 2.');
   }
 }
+
+export function assertDedicatedPhase7DatabaseUrl(value: string): void {
+  assertLocalDatabaseUrl(
+    value,
+    'PHASE7_TEST_DATABASE_URL',
+    'swiftalk_phase7_test',
+  );
+}
+
+export function assertDedicatedPhase7RedisUrl(value: string): void {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error('PHASE7_TEST_REDIS_URL must be a local Redis URL.');
+  }
+  if (
+    !['redis:', 'rediss:'].includes(url.protocol) ||
+    url.pathname !== '/3' ||
+    !localRedisHosts.has(url.hostname) ||
+    (url.port && url.port !== '6379')
+  ) {
+    throw new Error(
+      'PHASE7_TEST_REDIS_URL must target local Redis logical database 3.',
+    );
+  }
+}
