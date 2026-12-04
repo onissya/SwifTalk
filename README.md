@@ -79,8 +79,9 @@ HttpOnly cookie с `SameSite=Lax`, `Path=/` и сроком действия о�
 
 Тестовый стенд отдельный от демо: Compose-проект `swiftalk-phase5-test`
 создаёт собственные PostgreSQL/Redis-контейнеры и тома, не публикует порты
-на host и использует только базу `swiftalk_phase5_test` и Redis DB 1. Тестовые
-учётные записи и сообщения создаются и удаляются E2E-набором.
+на host. Фазы 1–5 используют `swiftalk_phase5_test` и Redis DB 1; фаза 6 —
+отдельную `swiftalk_phase6_test` и Redis DB 2. Тестовые учётные записи и
+сообщения создаются и удаляются E2E-наборами.
 
 В PowerShell из корня репозитория один раз создайте локальный файл с
 независимыми тестовыми секретами:
@@ -100,7 +101,11 @@ if (-not (Test-Path .env.phase4-test)) {
 
 $compose = @('--env-file', '.env.phase4-test', '-p', 'swiftalk-phase5-test', '-f', 'docker-compose.phase4-test.yml', '--profile', 'phase4-test')
 docker compose @compose up --build -d postgres redis
-docker compose @compose run --build --rm backend-test sh -c "npx prisma migrate deploy && npm run test:e2e -- --runInBand"
+$databaseExists = docker compose @compose exec -T postgres psql -U swiftalk_test -d postgres -tAc 'SELECT 1 FROM pg_database WHERE datname = $$swiftalk_phase6_test$$'
+if (($databaseExists -join '').Trim() -ne '1') {
+  docker compose @compose exec -T postgres createdb -U swiftalk_test swiftalk_phase6_test
+}
+docker compose @compose run --build --rm backend-test sh -c 'npx prisma migrate deploy && DATABASE_URL="$PHASE6_TEST_DATABASE_URL" npx prisma migrate deploy && npm run test:e2e -- --runInBand'
 ```
 
 Секреты хранятся только в игнорируемом `.env.phase4-test`. Не запускайте для
@@ -113,4 +118,30 @@ Realtime-клиент проходит Socket.IO handshake с HttpOnly cookie и
 heartbeat leases: клиент отправляет heartbeat каждые 15 секунд, lease истекает
 через 45 секунд, а сервер проверяет просроченные соединения каждые 15 секунд.
 Для локального MVP сервер работает в одном экземпляре; Redis Adapter не включён.
+
+## Функции фазы 6
+
+В списке автоматически создаётся закреплённый чат «Избранное» — личное
+пространство для сохранения сообщений. В личных чатах отображается статус
+«печатает…»; черновик при этом не отправляется. Смайлы ОС сохраняются как
+обычный текст. Светлая/тёмная тема и настройка уведомлений хранятся в аккаунте.
+Включённые уведомления показывают внутрисайтовое сообщение и короткий звук,
+если окно приложения в фокусе. Push и системные уведомления не используются.
+
+Для Phase 6 E2E используется база `swiftalk_phase6_test` и Redis DB 2 внутри
+тестового Compose-стенда. После запуска PostgreSQL проверьте базу и создайте
+её только при отсутствии:
+
+```powershell
+$compose = @('--env-file', '.env.phase4-test', '-p', 'swiftalk-phase5-test', '-f', 'docker-compose.phase4-test.yml', '--profile', 'phase4-test')
+$databaseExists = docker compose @compose exec -T postgres psql -U swiftalk_test -d postgres -tAc 'SELECT 1 FROM pg_database WHERE datname = $$swiftalk_phase6_test$$'
+if (($databaseExists -join '').Trim() -ne '1') {
+  docker compose @compose exec -T postgres createdb -U swiftalk_test swiftalk_phase6_test
+}
+docker compose @compose run --rm backend-test sh -c 'DATABASE_URL="$PHASE6_TEST_DATABASE_URL" npx prisma migrate deploy'
+docker compose @compose run --rm backend-test npm run test:e2e -- --runInBand phase6-extended.e2e-spec.ts
+```
+
+E2E guard проверяет точное имя базы и Redis DB 2. Не удаляйте volumes и не
+запускайте `down -v`; набор удаляет только аккаунты и чаты, созданные им.
 

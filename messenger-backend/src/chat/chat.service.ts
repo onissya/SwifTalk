@@ -92,6 +92,48 @@ export class ChatService {
     }
   }
 
+  async getOrCreateFavorite(userId: number): Promise<{ id: number }> {
+    const existing = await this.prisma.chat.findUnique({
+      where: { favoriteOwnerId: userId },
+      select: { id: true },
+    });
+    if (existing) return existing;
+
+    try {
+      const favorite = await this.prisma.$transaction((tx) =>
+        tx.chat.create({
+          data: {
+            name: 'Избранное',
+            favoriteOwner: { connect: { id: userId } },
+            participants: { create: [{ user: { connect: { id: userId } } }] },
+          },
+          select: { id: true },
+        }),
+      );
+      return favorite;
+    } catch (error) {
+      const target =
+        error instanceof Prisma.PrismaClientKnownRequestError
+          ? error.meta?.target
+          : undefined;
+      const isFavoriteOwnerConflict =
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002' &&
+        (Array.isArray(target)
+          ? target.includes('favoriteOwnerId')
+          : typeof target === 'string'
+            ? target.includes('favoriteOwnerId')
+            : error.message.includes('Chat_favoriteOwnerId_key'));
+      if (!isFavoriteOwnerConflict) throw error;
+      const canonical = await this.prisma.chat.findUnique({
+        where: { favoriteOwnerId: userId },
+        select: { id: true },
+      });
+      if (!canonical) throw error;
+      return canonical;
+    }
+  }
+
   async getUserChats(userId: number) {
     const participants = await this.prisma.chatParticipants.findMany({
       where: { userId },
@@ -103,6 +145,7 @@ export class ChatService {
         chatId: true,
         chat: {
           select: {
+            favoriteOwnerId: true,
             createdAt: true,
             lastMessageAt: true,
             participants: {
@@ -148,7 +191,10 @@ export class ChatService {
       unreadRows.map((row) => [row.chatId, Number(row.unreadMessages)]),
     );
 
-    const peers = participants.map((p) => p.chat.participants[0].user);
+    const directChats = participants.filter(
+      (p) => p.chat.favoriteOwnerId === null,
+    );
+    const peers = directChats.map((p) => p.chat.participants[0].user);
     const presence = await this.presence.getStatuses(
       peers.map((peer) => ({
         id: peer.id,
@@ -157,6 +203,17 @@ export class ChatService {
     );
 
     return participants.map((p) => {
+      if (p.chat.favoriteOwnerId === userId) {
+        return {
+          chatId: p.chatId,
+          kind: 'FAVORITES' as const,
+          peer: null,
+          peerLastReadMessageId: null,
+          lastMessage: p.chat.messages[0]?.content ?? null,
+          lastMessageAt: p.chat.lastMessageAt,
+          unreadMessages: 0,
+        };
+      }
       const peerParticipant = p.chat.participants[0];
       const publicPeer = {
         id: peerParticipant.user.id,
@@ -169,6 +226,7 @@ export class ChatService {
       };
       return {
         chatId: p.chatId,
+        kind: 'DIRECT' as const,
         peer: {
           ...publicPeer,
           presence: {

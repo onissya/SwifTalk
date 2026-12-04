@@ -909,6 +909,47 @@ footer,
   display: none;
 }
 
+.message-toast {
+  position: fixed;
+  z-index: 15;
+  right: 20px;
+  bottom: 20px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: min(360px, calc(100vw - 32px));
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--surface);
+  box-shadow: var(--shadow-elevated);
+}
+
+.message-toast a {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 3px;
+  color: var(--foreground);
+}
+
+.message-toast span {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-toast button {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 20px;
+  line-height: 1;
+}
+
 .conversation-empty {
   display: grid;
   place-content: center;

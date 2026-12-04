@@ -3,10 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { getChatMessages, getUserChats } from "@/lib/api";
-import {
-  RealtimeError,
-  notifyChatListMessage,
-} from "@/lib/realtime";
+import { RealtimeError, notifyChatListMessage } from "@/lib/realtime";
 import type { ChatMessage, ChatSummary } from "@/lib/types";
 import { Icon } from "@/components/icons";
 import { useRealtime } from "@/components/realtime-provider";
@@ -60,7 +57,10 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
     activeChatId,
     connectionVersion,
     presenceEvent,
+    typingUserIds,
     setActiveChat,
+    startTyping,
+    stopTyping,
     sendMessage,
     readMessages,
   } = useRealtime();
@@ -78,6 +78,16 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
   const stickToBottomRef = useRef(true);
   const peerReadRef = useRef<number | null>(null);
   const needsRecovery = useRef(true);
+  const typingStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typingActive = useRef(false);
+
+  useEffect(
+    () => () => {
+      if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
+      if (typingActive.current) stopTyping(chatId);
+    },
+    [chatId, stopTyping],
+  );
 
   const replaceMessages = useCallback(
     (update: (current: ChatMessage[]) => ChatMessage[]) => {
@@ -176,7 +186,12 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
 
   const lastConnectionVersion = useRef(0);
   useEffect(() => {
-    if (!connectionVersion || connectionVersion <= lastConnectionVersion.current || !chat) return;
+    if (
+      !connectionVersion ||
+      connectionVersion <= lastConnectionVersion.current ||
+      !chat
+    )
+      return;
     lastConnectionVersion.current = connectionVersion;
     void refreshChatSummary().catch(() => undefined);
   }, [chat, connectionVersion, refreshChatSummary]);
@@ -186,15 +201,15 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
     if (
       !presenceEvent ||
       presenceEvent.sequence <= lastPresenceSequence.current ||
-      presenceEvent.userId !== chat?.peer.id
-    ) return;
+      presenceEvent.userId !== chat?.peer?.id
+    )
+      return;
     lastPresenceSequence.current = presenceEvent.sequence;
     void refreshChatSummary().catch(() => undefined);
-  }, [chat?.peer.id, presenceEvent, refreshChatSummary]);
+  }, [chat?.peer?.id, presenceEvent, refreshChatSummary]);
 
   useEffect(() => {
-    const peerId = chat?.peer.id;
-    if (!socket || loading || !peerId || !connected) {
+    if (!socket || loading || !chat || !connected) {
       if (!connected) needsRecovery.current = true;
       return;
     }
@@ -207,52 +222,96 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
           const recovered = await getHistoryThrough(chatId, knownLatest);
           if (!active) return;
           replaceMessages((current) => mergeMessages(current, recovered));
-          const latestRecovered = recovered.slice().sort(compareMessages).at(-1);
+          const latestRecovered = recovered
+            .slice()
+            .sort(compareMessages)
+            .at(-1);
           if (latestRecovered) notifyChatListMessage(latestRecovered);
           setHasOlder(recovered.length >= PAGE_SIZE);
           needsRecovery.current = false;
         }
         const latest = messagesRef.current.at(-1);
-        if (latest && document.visibilityState === "visible") {
+        if (
+          chat.kind === "DIRECT" &&
+          latest &&
+          document.visibilityState === "visible"
+        ) {
           await readMessages(chatId, latest.id).catch(() => undefined);
         }
       })
       .catch((reason) => {
-        if (active) setError(reason instanceof Error ? reason.message : "Не удалось подключиться к чату.");
+        if (active)
+          setError(
+            reason instanceof Error
+              ? reason.message
+              : "Не удалось подключиться к чату.",
+          );
       });
     return () => {
       active = false;
       void setActiveChat(null).catch(() => undefined);
     };
-  }, [chat?.peer.id, chatId, connected, loading, readMessages, replaceMessages, setActiveChat, socket]);
+  }, [
+    chat,
+    chatId,
+    connected,
+    loading,
+    readMessages,
+    replaceMessages,
+    setActiveChat,
+    socket,
+  ]);
 
   useEffect(() => {
-    if (!socket || !chat?.peer.id) return;
-    const peerId = chat.peer.id;
+    if (!socket || !chat) return;
+    const peerId = chat.peer?.id;
     const onMessage = (message: ChatMessage) => {
       if (message.chatId !== chatId) return;
       replaceMessages((current) => mergeMessages(current, [message]));
       notifyChatListMessage(message);
-      if (connected && activeChatId === chatId && document.visibilityState === "visible") {
+      if (
+        chat.kind === "DIRECT" &&
+        connected &&
+        activeChatId === chatId &&
+        document.visibilityState === "visible"
+      ) {
         void readMessages(chatId, message.id).catch(() => undefined);
       }
     };
-    const onRead = ({ chatId: eventChatId, userId, lastReadMessageId }: {
+    const onRead = ({
+      chatId: eventChatId,
+      userId,
+      lastReadMessageId,
+    }: {
       chatId: number;
       userId: number;
       lastReadMessageId: number;
     }) => {
       if (eventChatId !== chatId || userId !== peerId) return;
-      peerReadRef.current = Math.max(peerReadRef.current ?? 0, lastReadMessageId);
-      setChat((current) => current ? { ...current, peerLastReadMessageId: peerReadRef.current } : current);
+      peerReadRef.current = Math.max(
+        peerReadRef.current ?? 0,
+        lastReadMessageId,
+      );
+      setChat((current) =>
+        current
+          ? { ...current, peerLastReadMessageId: peerReadRef.current }
+          : current,
+      );
     };
-    const onException = (reason: { message: string }) => setError(reason.message);
+    const onException = (reason: { message: string }) =>
+      setError(reason.message);
     socket.on("new_message", onMessage);
     socket.on("messages_read", onRead);
     socket.on("exception", onException);
     const onVisibilityChange = () => {
       const latest = messagesRef.current.at(-1);
-      if (document.visibilityState === "visible" && latest && connected && activeChatId === chatId) {
+      if (
+        chat.kind === "DIRECT" &&
+        document.visibilityState === "visible" &&
+        latest &&
+        connected &&
+        activeChatId === chatId
+      ) {
         void readMessages(chatId, latest.id).catch(() => undefined);
       }
     };
@@ -263,12 +322,23 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
       socket.off("messages_read", onRead);
       socket.off("exception", onException);
     };
-  }, [activeChatId, chat?.peer.id, chat?.peer.presence, chatId, connected, readMessages, replaceMessages, socket]);
+  }, [
+    activeChatId,
+    chat,
+    chatId,
+    connected,
+    readMessages,
+    replaceMessages,
+    socket,
+  ]);
 
   async function submitMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (sending || !draft.trim() || draft.length > 4000) return;
     const content = draft;
+    if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
+    typingActive.current = false;
+    stopTyping(chatId);
     const knownLatestId = messagesRef.current.at(-1)?.id;
     setSending(true);
     setError("");
@@ -318,7 +388,10 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
         try {
           const recovered = await getHistoryThrough(chatId, knownLatestId);
           replaceMessages((current) => mergeMessages(current, recovered));
-          const latestRecovered = recovered.slice().sort(compareMessages).at(-1);
+          const latestRecovered = recovered
+            .slice()
+            .sort(compareMessages)
+            .at(-1);
           if (latestRecovered) notifyChatListMessage(latestRecovered);
           const persisted = recovered.find(
             (message) =>
@@ -328,7 +401,9 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
           );
           if (persisted) {
             setDraft("");
-            setError("Сообщение отправлено, но подтверждение соединения потеряно.");
+            setError(
+              "Сообщение отправлено, но подтверждение соединения потеряно.",
+            );
             return;
           }
         } catch {
@@ -357,7 +432,9 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
   if (authenticated === false)
     return (
       <section className="panel">
-        <p className="error" role="alert">Войдите, чтобы открыть чат.</p>
+        <p className="error" role="alert">
+          Войдите, чтобы открыть чат.
+        </p>
         <Link href="/login">Перейти ко входу</Link>
       </section>
     );
@@ -385,20 +462,40 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
           ←
         </Link>
         <span className="avatar" aria-hidden="true">
-          {(chat.peer.name || chat.peer.username).slice(0, 1).toUpperCase()}
+          {chat.kind === "FAVORITES"
+            ? "★"
+            : (chat.peer?.name || chat.peer?.username || "?")
+                .slice(0, 1)
+                .toUpperCase()}
         </span>
         <div className="conversation-peer">
-          <Link
-            className="conversation-peer-name"
-            href={`/users/${encodeURIComponent(chat.peer.username)}`}
-          >
-            <strong>{chat.peer.name || chat.peer.username}</strong>
-          </Link>
-          <span className="conversation-peer-username">@{chat.peer.username}</span>
-          <span className={`peer-presence${chat.peer.presence.status === "online" ? " is-online" : ""}`}>
-            <span aria-hidden="true" />
-            {formatPresence(chat.peer.presence)}
-          </span>
+          {chat.kind === "DIRECT" && chat.peer ? (
+            <Link
+              className="conversation-peer-name"
+              href={`/users/${encodeURIComponent(chat.peer.username)}`}
+            >
+              <strong>{chat.peer.name || chat.peer.username}</strong>
+            </Link>
+          ) : (
+            <strong className="conversation-peer-name">Избранное</strong>
+          )}
+          {chat.kind === "DIRECT" && chat.peer && (
+            <>
+              <span className="conversation-peer-username">
+                @{chat.peer.username}
+              </span>
+              <span
+                className={`peer-presence${chat.peer.presence.status === "online" ? " is-online" : ""}`}
+              >
+                <span aria-hidden="true" />
+                {typingUserIds.length > 0 ? (
+                  <span role="status">Печатает…</span>
+                ) : (
+                  formatPresence(chat.peer.presence)
+                )}
+              </span>
+            </>
+          )}
         </div>
         <span
           className={`connection-state connection-${connection}`}
@@ -426,7 +523,8 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
         onScroll={(event) => {
           const history = event.currentTarget;
           stickToBottomRef.current =
-            history.scrollHeight - history.clientHeight - history.scrollTop <= 80;
+            history.scrollHeight - history.clientHeight - history.scrollTop <=
+            80;
         }}
       >
         {hasOlder && (
@@ -446,6 +544,7 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
           messages.map((message) => {
             const own = message.senderId === currentUser.id;
             const read =
+              chat.kind === "DIRECT" &&
               own &&
               chat.peerLastReadMessageId !== null &&
               message.id <= chat.peerLastReadMessageId;
@@ -476,7 +575,25 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
         <textarea
           id="message-draft"
           value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => {
+            const nextDraft = event.target.value;
+            setDraft(nextDraft);
+            if (nextDraft.trim()) {
+              typingActive.current = true;
+              startTyping(chatId);
+              if (typingStopTimer.current)
+                clearTimeout(typingStopTimer.current);
+              typingStopTimer.current = setTimeout(() => {
+                typingActive.current = false;
+                stopTyping(chatId);
+              }, 1_500);
+            } else {
+              if (typingStopTimer.current)
+                clearTimeout(typingStopTimer.current);
+              typingActive.current = false;
+              stopTyping(chatId);
+            }
+          }}
           maxLength={4000}
           rows={2}
           placeholder="Сообщение…"

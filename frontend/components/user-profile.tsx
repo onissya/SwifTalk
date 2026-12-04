@@ -1,27 +1,36 @@
-'use client';
+"use client";
 
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import { apiFetch, createDirectChat, getCurrentUser, getUserChats } from '@/lib/api';
-import type { CurrentUser, PublicUser } from '@/lib/types';
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import {
+  apiFetch,
+  createDirectChat,
+  getCurrentUser,
+  getUserChats,
+} from "@/lib/api";
+import type { CurrentUser, PublicUser } from "@/lib/types";
 
 export function UserProfile({ username }: { username: string }) {
   const router = useRouter();
   const [user, setUser] = useState<PublicUser | null>(null);
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState("");
   const [openingChat, setOpeningChat] = useState(false);
 
   useEffect(() => {
     apiFetch<PublicUser>(`/users/${encodeURIComponent(username)}`)
       .then(setUser)
-      .catch((reason) => setError(
-        reason instanceof Error && reason.message === 'Unauthorized'
-          ? 'Войдите, чтобы открыть профиль пользователя.'
-          : reason instanceof Error ? reason.message : 'Профиль недоступен.',
-      ));
+      .catch((reason) =>
+        setError(
+          reason instanceof Error && reason.message === "Unauthorized"
+            ? "Войдите, чтобы открыть профиль пользователя."
+            : reason instanceof Error
+              ? reason.message
+              : "Профиль недоступен.",
+        ),
+      );
     getCurrentUser()
       .then((account) => {
         setCurrentUser(account);
@@ -33,21 +42,26 @@ export function UserProfile({ username }: { username: string }) {
   async function openChat() {
     if (!user) return;
     setOpeningChat(true);
-    setError('');
+    setError("");
     try {
       const chats = await getUserChats();
-      const existing = chats.find((chat) => chat.peer.id === user.id);
+      const existing = chats.find((chat) => chat.peer?.id === user.id);
       if (existing) {
         router.push(`/chats/${existing.chatId}`);
         return;
       }
 
       try {
-        const chat = await createDirectChat(user.id, user.name?.trim() || user.username);
+        const chat = await createDirectChat(
+          user.id,
+          user.name?.trim() || user.username,
+        );
         router.push(`/chats/${chat.id}`);
       } catch (createError) {
         const refreshed = await getUserChats().catch(() => []);
-        const createdByConcurrentRequest = refreshed.find((chat) => chat.peer.id === user.id);
+        const createdByConcurrentRequest = refreshed.find(
+          (chat) => chat.peer?.id === user.id,
+        );
         if (createdByConcurrentRequest) {
           router.push(`/chats/${createdByConcurrentRequest.chatId}`);
           return;
@@ -55,15 +69,24 @@ export function UserProfile({ username }: { username: string }) {
         throw createError;
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Не удалось открыть чат.');
+      setError(
+        reason instanceof Error ? reason.message : "Не удалось открыть чат.",
+      );
     } finally {
       setOpeningChat(false);
     }
   }
 
   return (
-    <section className="panel public-profile" aria-busy={user === null && !error}>
-      {error && <p className="error" role="alert">{error}</p>}
+    <section
+      className="panel public-profile"
+      aria-busy={user === null && !error}
+    >
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
       {authenticated === false && !user && (
         <Link className="button-link public-profile-action" href="/login">
           Войти, чтобы открыть профиль
@@ -92,14 +115,16 @@ export function UserProfile({ username }: { username: string }) {
               onClick={openChat}
               disabled={openingChat}
             >
-              {openingChat ? 'Открываем…' : 'Открыть чат'}
+              {openingChat ? "Открываем…" : "Открыть чат"}
             </button>
           )}
         </>
       ) : !error ? (
         <p className="public-profile-loading">Загружаем профиль…</p>
       ) : null}
-      <p className="public-profile-back"><Link href="/">← К поиску</Link></p>
+      <p className="public-profile-back">
+        <Link href="/">← К поиску</Link>
+      </p>
     </section>
   );
 }

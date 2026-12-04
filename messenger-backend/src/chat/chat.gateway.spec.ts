@@ -21,6 +21,8 @@ describe('ChatGateway', () => {
   const heartbeat = jest.fn();
   const emitNewMessage = jest.fn();
   const emitMessagesRead = jest.fn();
+  const emitTyping = jest.fn();
+  const emitTypingStop = jest.fn();
   const setServer = jest.fn();
   const messagesService = { createMessage } as unknown as MessagesService;
   const chatService = { isUserInChat, markChatRead } as unknown as ChatService;
@@ -29,6 +31,8 @@ describe('ChatGateway', () => {
     emitUserOffline,
     emitNewMessage,
     emitMessagesRead,
+    emitTyping,
+    emitTypingStop,
     setServer,
   } as unknown as RealtimeService;
   const presenceService = {
@@ -249,5 +253,109 @@ describe('ChatGateway', () => {
       chatId: 3,
       lastReadMessageId: 15,
     });
+  });
+
+  it('rejects typing for a non-member without disconnecting the socket', async () => {
+    const disconnect = jest.fn();
+    isUserInChat.mockResolvedValue(false);
+
+    await gateway.typingStart(
+      {
+        id: 'socket-typing-1',
+        data: { userId: 42 },
+        rooms: new Set(['socket-typing-1', 'chat_3']),
+        disconnect,
+      } as never,
+      { chatId: 3 },
+    );
+
+    expect(emitTyping).not.toHaveBeenCalled();
+    expect(disconnect).not.toHaveBeenCalled();
+  });
+
+  it('rejects typing before the socket joins the chat room', async () => {
+    const disconnect = jest.fn();
+    isUserInChat.mockResolvedValue(true);
+
+    await gateway.typingStart(
+      {
+        id: 'socket-typing-2',
+        data: { userId: 42 },
+        rooms: new Set(['socket-typing-2']),
+        disconnect,
+      } as never,
+      { chatId: 3 },
+    );
+
+    expect(emitTyping).not.toHaveBeenCalled();
+    expect(disconnect).not.toHaveBeenCalled();
+  });
+
+  it('throttles typing start once per socket and chat each second', async () => {
+    jest.useFakeTimers();
+    const client = {
+      id: 'socket-typing-3',
+      data: { userId: 42 },
+      rooms: new Set(['socket-typing-3', 'chat_3']),
+    } as never;
+    isUserInChat.mockResolvedValue(true);
+
+    await gateway.typingStart(client, { chatId: 3 });
+    await jest.advanceTimersByTimeAsync(500);
+    await gateway.typingStart(client, { chatId: 3 });
+    expect(emitTyping).toHaveBeenCalledTimes(1);
+
+    await jest.advanceTimersByTimeAsync(500);
+    await gateway.typingStart(client, { chatId: 3 });
+    expect(emitTyping).toHaveBeenCalledTimes(2);
+    expect(emitTyping).toHaveBeenLastCalledWith(3, 42);
+    jest.useRealTimers();
+  });
+
+  it('accepts typing stop immediately and only stops an active typing state', async () => {
+    const client = {
+      id: 'socket-typing-4',
+      data: { userId: 42 },
+      rooms: new Set(['socket-typing-4', 'chat_3']),
+    } as never;
+    isUserInChat.mockResolvedValue(true);
+
+    await gateway.typingStart(client, { chatId: 3 });
+    await gateway.typingStop(client, { chatId: 3 });
+    await gateway.typingStop(client, { chatId: 3 });
+
+    expect(emitTyping).toHaveBeenCalledTimes(1);
+    expect(emitTypingStop).toHaveBeenCalledTimes(1);
+    expect(emitTypingStop).toHaveBeenCalledWith(3, 42);
+  });
+
+  it('clears active typing when the socket disconnects', async () => {
+    const client = {
+      id: 'socket-typing-disconnect',
+      data: { userId: 42 },
+      rooms: new Set(['socket-typing-disconnect', 'chat_3']),
+    } as never;
+    isUserInChat.mockResolvedValue(true);
+
+    await gateway.typingStart(client, { chatId: 3 });
+    await gateway.handleDisconnect(client);
+
+    expect(emitTypingStop).toHaveBeenCalledWith(3, 42);
+  });
+
+  it('expires server typing state after five seconds without refresh', async () => {
+    jest.useFakeTimers();
+    const client = {
+      id: 'socket-typing-expiry',
+      data: { userId: 42 },
+      rooms: new Set(['socket-typing-expiry', 'chat_3']),
+    } as never;
+    isUserInChat.mockResolvedValue(true);
+
+    await gateway.typingStart(client, { chatId: 3 });
+    await jest.advanceTimersByTimeAsync(5_000);
+
+    expect(emitTypingStop).toHaveBeenCalledWith(3, 42);
+    jest.useRealTimers();
   });
 });

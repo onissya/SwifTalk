@@ -1,6 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { Server } from 'socket.io';
 
+export type MessageNotification = {
+  chatId: number;
+  messageId: number;
+  senderId: number;
+  preview: string;
+  createdAt: string;
+};
+
 @Injectable()
 export class RealtimeService {
   private server: Server | null = null;
@@ -54,23 +62,32 @@ export class RealtimeService {
     });
   }
 
+  emitMessageNotification(
+    recipientUserIds: number[],
+    notification: MessageNotification,
+  ): void {
+    for (const userId of recipientUserIds) {
+      this.io.to(`user_${userId}`).emit('message_notification', notification);
+    }
+  }
+
   disconnectUser(userId: number) {
     this.server?.in(`user_${userId}`).disconnectSockets(true);
   }
 
   // ⌨️ TYPING START
-  emitTyping(chatId: number, userId: number, excludeSocketId: string) {
+  emitTyping(chatId: number, userId: number) {
     this.io
       .to(`chat_${chatId}`)
-      .except(excludeSocketId) // ✅ FIX: не отправляем самому себе
+      .except(`user_${userId}`)
       .emit('typing_start', { userId, chatId });
   }
 
   // ⌨️ TYPING STOP
-  emitTypingStop(chatId: number, userId: number, excludeSocketId: string) {
+  emitTypingStop(chatId: number, userId: number) {
     this.io
       .to(`chat_${chatId}`)
-      .except(excludeSocketId) // ✅ FIX
+      .except(`user_${userId}`)
       .emit('typing_stop', { userId, chatId });
   }
 

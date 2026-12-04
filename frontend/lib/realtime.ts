@@ -1,6 +1,14 @@
 import { io, type Socket } from "socket.io-client";
 import type { ChatMessage } from "./types";
 
+export type MessageNotification = {
+  chatId: number;
+  messageId: number;
+  senderId: number;
+  preview: string;
+  createdAt: string;
+};
+
 export const SOCKET_ACK_TIMEOUT_MS = 10_000;
 
 export type EventAck<T> =
@@ -24,6 +32,9 @@ type ServerEvents = {
   exception: (error: { code: "BAD_REQUEST"; message: string }) => void;
   user_online: (event: { userId: number }) => void;
   user_offline: (event: { userId: number; lastSeenAt: string }) => void;
+  typing_start: (event: { chatId: number; userId: number }) => void;
+  typing_stop: (event: { chatId: number; userId: number }) => void;
+  message_notification: (event: MessageNotification) => void;
 };
 
 type ClientEvents = {
@@ -46,14 +57,19 @@ type ClientEvents = {
     ack: (response: EventAck<{ chatId: number }>) => void,
   ) => void;
   presence_heartbeat: () => void;
+  typing_start: (event: { chatId: number }) => void;
+  typing_stop: (event: { chatId: number }) => void;
 };
 
 export type RealtimeSocket = Socket<ServerEvents, ClientEvents>;
 
 const CHAT_MESSAGE_EVENT = "swifttalk:chat-message";
+const CHAT_REFRESH_EVENT = "swifttalk:refresh-chats";
 
 export function notifyChatListMessage(message: ChatMessage) {
-  window.dispatchEvent(new CustomEvent(CHAT_MESSAGE_EVENT, { detail: message }));
+  window.dispatchEvent(
+    new CustomEvent(CHAT_MESSAGE_EVENT, { detail: message }),
+  );
 }
 
 export function subscribeToChatMessages(
@@ -63,6 +79,15 @@ export function subscribeToChatMessages(
     listener((event as CustomEvent<ChatMessage>).detail);
   window.addEventListener(CHAT_MESSAGE_EVENT, onMessage);
   return () => window.removeEventListener(CHAT_MESSAGE_EVENT, onMessage);
+}
+
+export function notifyChatListRefresh() {
+  window.dispatchEvent(new Event(CHAT_REFRESH_EVENT));
+}
+
+export function subscribeToChatListRefresh(listener: () => void) {
+  window.addEventListener(CHAT_REFRESH_EVENT, listener);
+  return () => window.removeEventListener(CHAT_REFRESH_EVENT, listener);
 }
 
 export class RealtimeError extends Error {

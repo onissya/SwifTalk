@@ -48,10 +48,24 @@ who share a chat with the account, not globally. Error responses do not expose t
 message contents. The local MVP runs one Socket.IO server instance; Redis
 Adapter and multi-instance fan-out are out of scope.
 
+Phase 6 adds authenticated `POST /chat/favorites`, an owner-only Favorites
+chat, temporary `typing_start` / `typing_stop` events, and private
+`message_notification` events after message commit. Typing broadcasts contain
+only `chatId` and `userId`; message notifications contain an 80-code-point
+plain-text preview and go only to other participants' private user rooms.
+Notification delivery is best-effort and does not change message persistence or
+acknowledgements.
+
 The isolated realtime E2E stack and its PowerShell commands are documented in
 the repository-root README under “Локальные realtime E2E-тесты”. It uses its
 own Compose project, volumes, secrets, `swiftalk_phase5_test` database, and
 Redis logical database 1.
+
+Phase 6 E2E uses `swiftalk_phase6_test` and Redis logical database 2. Create that
+database inside the isolated test PostgreSQL container only if absent, apply
+the additive Favorites migration with `prisma migrate deploy`, then run only
+`phase6-extended.e2e-spec.ts`. The suite guard rejects other database names or
+Redis logical databases; it does not drop databases, volumes, or demo data.
 
 ## Development checks
 

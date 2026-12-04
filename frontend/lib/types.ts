@@ -13,7 +13,8 @@ export type PeerPresence = {
 
 export type ChatSummary = {
   chatId: number;
-  peer: PublicUser & { presence: PeerPresence };
+  kind: "DIRECT" | "FAVORITES";
+  peer: (PublicUser & { presence: PeerPresence }) | null;
   peerLastReadMessageId: number | null;
   lastMessage: string | null;
   lastMessageAt: string | null;

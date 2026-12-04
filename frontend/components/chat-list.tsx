@@ -3,15 +3,27 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getUserChats } from "@/lib/api";
-import { subscribeToChatMessages } from "@/lib/realtime";
+import { createFavoriteChat, getUserChats } from "@/lib/api";
+import {
+  subscribeToChatListRefresh,
+  subscribeToChatMessages,
+} from "@/lib/realtime";
 import { useRealtime } from "@/components/realtime-provider";
 import { formatPresence } from "@/lib/presence";
 import type { ChatMessage, ChatSummary } from "@/lib/types";
 
+function sortChats(chats: ChatSummary[]) {
+  return [...chats].sort(
+    (a, b) =>
+      Number(b.kind === "FAVORITES") - Number(a.kind === "FAVORITES") ||
+      (Date.parse(b.lastMessageAt ?? "") || 0) -
+        (Date.parse(a.lastMessageAt ?? "") || 0),
+  );
+}
+
 function applyMessage(chats: ChatSummary[], message: ChatMessage) {
-  return chats
-    .map((chat) =>
+  return sortChats(
+    chats.map((chat) =>
       chat.chatId === message.chatId
         ? {
             ...chat,
@@ -20,12 +32,8 @@ function applyMessage(chats: ChatSummary[], message: ChatMessage) {
             unreadMessages: 0,
           }
         : chat,
-    )
-    .sort(
-      (a, b) =>
-        (Date.parse(b.lastMessageAt ?? "") || 0) -
-        (Date.parse(a.lastMessageAt ?? "") || 0),
-    );
+    ),
+  );
 }
 
 export function ChatList() {
@@ -44,17 +52,29 @@ export function ChatList() {
       const items = await getUserChats();
       if (version !== requestVersion.current) return;
       loaded.current = true;
-      setChats(pendingMessages.current.reduce(applyMessage, items));
+      setChats(sortChats(pendingMessages.current.reduce(applyMessage, items)));
       pendingMessages.current = [];
       setError("");
     } catch (reason) {
       if (version !== requestVersion.current) return;
-      setError(reason instanceof Error ? reason.message : "Не удалось загрузить чаты.");
+      setError(
+        reason instanceof Error ? reason.message : "Не удалось загрузить чаты.",
+      );
     }
   }, []);
 
   useEffect(() => {
-    if (authenticated === true) void refreshChats();
+    if (authenticated === true) {
+      void createFavoriteChat()
+        .then(refreshChats)
+        .catch((reason) => {
+          setError(
+            reason instanceof Error
+              ? reason.message
+              : "Не удалось создать Избранное.",
+          );
+        });
+    }
     if (authenticated === false) {
       loaded.current = true;
     }
@@ -68,7 +88,7 @@ export function ChatList() {
     if (
       presenceEvent &&
       presenceEvent.sequence > lastPresenceSequence.current &&
-      chats.some((chat) => chat.peer.id === presenceEvent.userId)
+      chats.some((chat) => chat.peer?.id === presenceEvent.userId)
     ) {
       lastPresenceSequence.current = presenceEvent.sequence;
       void refreshChats();
@@ -82,6 +102,11 @@ export function ChatList() {
         setChats((current) => applyMessage(current, message));
       }),
     [],
+  );
+
+  useEffect(
+    () => subscribeToChatListRefresh(() => void refreshChats()),
+    [refreshChats],
   );
 
   if (authenticated === null)
@@ -124,17 +149,29 @@ export function ChatList() {
                 }
               >
                 <span className="avatar chat-avatar" aria-hidden="true">
-                  {(chat.peer.name || chat.peer.username)
-                    .slice(0, 1)
-                    .toUpperCase()}
+                  {chat.kind === "FAVORITES"
+                    ? "★"
+                    : (chat.peer?.name || chat.peer?.username || "?")
+                        .slice(0, 1)
+                        .toUpperCase()}
                 </span>
                 <span className="chat-list-copy">
-                  <strong>{chat.peer.name || chat.peer.username}</strong>
-                  <span>@{chat.peer.username}</span>
-                  <span className={`peer-presence${chat.peer.presence.status === "online" ? " is-online" : ""}`}>
-                    <span aria-hidden="true" />
-                    {formatPresence(chat.peer.presence)}
-                  </span>
+                  <strong>
+                    {chat.kind === "FAVORITES"
+                      ? "Избранное"
+                      : chat.peer?.name || chat.peer?.username}
+                  </strong>
+                  {chat.kind === "DIRECT" && chat.peer && (
+                    <>
+                      <span>@{chat.peer.username}</span>
+                      <span
+                        className={`peer-presence${chat.peer.presence.status === "online" ? " is-online" : ""}`}
+                      >
+                        <span aria-hidden="true" />
+                        {formatPresence(chat.peer.presence)}
+                      </span>
+                    </>
+                  )}
                   <span className="chat-preview">
                     {chat.lastMessage || "Начните разговор"}
                   </span>
