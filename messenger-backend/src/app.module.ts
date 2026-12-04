@@ -9,6 +9,7 @@ import { HealthModule } from './health/health.module';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnv } from './config/env.validation';
 import { RedisModule } from './redis/redis.module';
+import { CsrfModule } from './common/csrf/csrf.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { RedisModule } from './redis/redis.module';
     RealtimeModule,
     HealthModule,
     RedisModule,
+    CsrfModule,
   ],
 })
 export class AppModule {}

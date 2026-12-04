@@ -1,0 +1,5 @@
+CREATE TYPE "Theme" AS ENUM ('LIGHT', 'DARK');
+
+ALTER TABLE "User"
+ADD COLUMN "theme" "Theme" NOT NULL DEFAULT 'LIGHT',
+ADD COLUMN "notificationsEnabled" BOOLEAN NOT NULL DEFAULT true;

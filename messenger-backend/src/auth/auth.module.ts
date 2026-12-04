@@ -8,17 +8,21 @@ import { JwtStrategy } from './jwt.strategy';
 import { AuthController } from './auth.controller';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerModule } from '@nestjs/throttler';
+import { CsrfModule } from '../common/csrf/csrf.module';
+import { RealtimeModule } from '../realtime/realtime.module';
 
 @Module({
   imports: [
     UserModule,
+    CsrfModule,
+    RealtimeModule,
     PassportModule,
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 5 }]),
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => ({
         secret: configService.getOrThrow<string>('JWT_SECRET'),
-        signOptions: { expiresIn: '1h' },
+        signOptions: { expiresIn: '1h', algorithm: 'HS256' },
       }),
       inject: [ConfigService],
     }),

@@ -1,6 +1,8 @@
 export interface EnvConfig {
   DATABASE_URL: string;
   JWT_SECRET: string;
+  CSRF_SECRET: string;
+  AUTH_COOKIE_SECURE: boolean;
   REDIS_URL: string;
   FRONTEND_ORIGIN: string;
   HOST: string;
@@ -18,6 +20,27 @@ function requiredString(config: Record<string, unknown>, key: string): string {
 export function validateEnv(config: Record<string, unknown>): EnvConfig {
   const databaseUrl = requiredString(config, 'DATABASE_URL');
   const jwtSecret = requiredString(config, 'JWT_SECRET');
+  const csrfSecret = requiredString(config, 'CSRF_SECRET');
+  for (const [key, secret] of [
+    ['JWT_SECRET', jwtSecret],
+    ['CSRF_SECRET', csrfSecret],
+  ] as const) {
+    const decoded = Buffer.from(secret, 'base64url');
+    if (
+      secret.startsWith('replace-') ||
+      !/^[A-Za-z0-9_-]+$/.test(secret) ||
+      decoded.length < 32
+    ) {
+      throw new Error(`Invalid environment configuration: ${key}`);
+    }
+  }
+  if (jwtSecret === csrfSecret) {
+    throw new Error('Invalid environment configuration: CSRF_SECRET');
+  }
+  const rawCookieSecure = requiredString(config, 'AUTH_COOKIE_SECURE');
+  if (rawCookieSecure !== 'true' && rawCookieSecure !== 'false') {
+    throw new Error('Invalid environment configuration: AUTH_COOKIE_SECURE');
+  }
   const redisUrl = requiredString(config, 'REDIS_URL');
   const rawOrigin = requiredString(config, 'FRONTEND_ORIGIN');
 
@@ -73,6 +96,8 @@ export function validateEnv(config: Record<string, unknown>): EnvConfig {
   return {
     DATABASE_URL: databaseUrl,
     JWT_SECRET: jwtSecret,
+    CSRF_SECRET: csrfSecret,
+    AUTH_COOKIE_SECURE: rawCookieSecure === 'true',
     REDIS_URL: redisUrl,
     FRONTEND_ORIGIN: origin.origin,
     HOST: hostValue.trim(),

@@ -4,7 +4,7 @@ NestJS API and Socket.IO server. Local demo infrastructure is defined in the rep
 
 ## Configuration
 
-Copy `.env.example` to `.env` for a local standalone backend. `DATABASE_URL`, `JWT_SECRET`, `REDIS_URL`, and `FRONTEND_ORIGIN` are required. `HOST` defaults to `0.0.0.0` for container networking and `PORT` defaults to `4000`. Never commit real credentials.
+Copy `.env.example` to `.env` for a local standalone backend. Required values include `DATABASE_URL`, `JWT_SECRET`, `CSRF_SECRET`, `AUTH_COOKIE_SECURE`, `REDIS_URL`, and `FRONTEND_ORIGIN`. Generate independent 32-byte base64url values for the two secrets with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`. Set `AUTH_COOKIE_SECURE=false` for local HTTP. `HOST` defaults to `0.0.0.0` for container networking and `PORT` defaults to `4000`. Never commit real credentials.
 
 The Docker Compose stack reads the root `.env`; its frontend/backend ports are bound to `127.0.0.1`. PostgreSQL and Redis are internal services.
 
@@ -16,6 +16,42 @@ The Docker Compose stack reads the root `.env`; its frontend/backend ports are b
 ## API errors
 
 HTTP errors use `{ statusCode, code, message, path, timestamp }`. Successful response bodies remain endpoint-specific. Unexpected server errors return a generic message; internal exception details are not sent to clients.
+API responses use `Cache-Control: no-store` so authenticated account, chat, and message data is not retained by browser or intermediary caches.
+
+## Authentication and users
+
+- `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, and `GET /auth/me` provide the account flow.
+- `GET /auth/csrf` sets the HttpOnly double-submit cookie and returns the request token. Send it in `X-CSRF-Token` on POST/PATCH requests; fetch a fresh token after login or logout.
+- `GET /users/search?q=...` requires authentication. `GET /users/:username` is a public profile lookup and returns only the username and display name; it omits email and password data.
+- `PATCH /users/me` updates only the signed-in account's name, theme, and notification preference.
+- The JWT cookie is HttpOnly, SameSite=Lax, scoped to `/`, and expires after one hour. Logout clears the browser cookie; a copied JWT remains valid until expiry.
+
+## Realtime messaging
+
+Socket.IO authenticates only the `swifttalk_session` cookie and requires an
+`Origin` exactly matching `FRONTEND_ORIGIN`; bearer tokens, query-string tokens,
+and `handshake.auth` credentials are not accepted. The server disconnects
+sockets when their JWT expires and revokes the signed-in user's sockets on
+logout. Chat room joins, sends, and read markers require current membership.
+
+`join_chat`, `leave_chat`, `send_message`, and `read_messages` return
+acknowledgements with `{ ok: true, ... }` or a safe
+`{ ok: false, error: { code, message } }` result. Persisted messages are
+broadcast as `new_message`; persisted read markers are broadcast as
+`messages_read`. Clients reconcile history from the HTTP API after reconnect.
+Authenticated sockets register Redis presence leases and refresh them every
+15 seconds; leases expire after 45 seconds and a 15-second sweeper persists
+`User.lastSeenAt` after the final connection closes or expires. Chat summaries
+add peer presence; Redis outages return `unknown` without disconnecting
+messaging sockets. Online/offline events are sent only to authenticated users
+who share a chat with the account, not globally. Error responses do not expose tokens, exception details, or
+message contents. The local MVP runs one Socket.IO server instance; Redis
+Adapter and multi-instance fan-out are out of scope.
+
+The isolated realtime E2E stack and its PowerShell commands are documented in
+the repository-root README under “Локальные realtime E2E-тесты”. It uses its
+own Compose project, volumes, secrets, `swiftalk_phase5_test` database, and
+Redis logical database 1.
 
 ## Development checks
 

@@ -5,3 +5,5 @@ export class ChatEventDto {
   @Min(1)
   chatId!: number;
 }
+
+export class LeaveChatDto extends ChatEventDto {}
