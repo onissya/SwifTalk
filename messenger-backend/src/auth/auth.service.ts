@@ -15,7 +15,7 @@ export class AuthService {
   async validateUser(
     username: string,
     pass: string,
-  ): Promise<Omit<User, 'password'> | null> {
+  ): Promise<Pick<User, 'id' | 'email' | 'username' | 'name'> | null> {
     if (!isPasswordWithinBcryptLimit(pass)) return null;
 
     const user = await this.userService.findOne(username);
@@ -33,10 +33,7 @@ export class AuthService {
     };
   }
 
-  login(user: Pick<User, 'id' | 'username'>) {
-    const payload = { username: user.username, sub: user.id };
-    return {
-      access_token: this.jwtService.sign(payload),
-    };
+  createSessionToken(user: Pick<User, 'id' | 'username'>): string {
+    return this.jwtService.sign({ username: user.username, sub: user.id });
   }
 }

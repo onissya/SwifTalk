@@ -3,6 +3,27 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { MessagesService } from './messages.service';
 
 describe('MessagesService', () => {
+  it('denies_history_to_non_participants', async () => {
+    const findMany = jest.fn();
+    const prisma = {
+      chat: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 3,
+          participants: [{ userId: 42 }],
+        }),
+      },
+      messages: { findMany },
+    } as unknown as PrismaService;
+    const service = new MessagesService(prisma, {
+      emitNewMessage: jest.fn(),
+    } as never);
+
+    await expect(service.getChatMessages(99, 3)).rejects.toThrow(
+      'You are not in this chat',
+    );
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
   it('emits one realtime event after creating a message', async () => {
     const message = {
       id: 7,

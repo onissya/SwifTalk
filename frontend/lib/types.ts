@@ -6,9 +6,14 @@ export type CurrentUser = PublicUser & {
   notificationsEnabled: boolean;
 };
 
+export type PeerPresence = {
+  status: "online" | "offline" | "unknown";
+  lastSeenAt: string | null;
+};
+
 export type ChatSummary = {
   chatId: number;
-  peer: PublicUser;
+  peer: PublicUser & { presence: PeerPresence };
   peerLastReadMessageId: number | null;
   lastMessage: string | null;
   lastMessageAt: string | null;

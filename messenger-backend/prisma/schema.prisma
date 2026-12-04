@@ -6,12 +6,20 @@ generator client {
   provider = "prisma-client-js"
 }
 
+enum Theme {
+  LIGHT
+  DARK
+}
+
 model User {
   id       Int        @id @default(autoincrement())
   email    String     @unique
   username String     @unique
   name     String?
   password String
+  theme    Theme   @default(LIGHT)
+  notificationsEnabled Boolean @default(true)
+  lastSeenAt DateTime?
 
   chats    ChatParticipants[]
   messages Messages[]

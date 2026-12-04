@@ -35,7 +35,7 @@ export class RedisService implements OnModuleDestroy {
     }
   }
 
-  async ping(): Promise<void> {
+  private async ensureConnected(): Promise<void> {
     if (!this.client.isOpen) {
       this.connectPromise ??= this.client
         .connect()
@@ -46,7 +46,15 @@ export class RedisService implements OnModuleDestroy {
         });
       await this.withTimeout(this.connectPromise);
     }
-    const result = await this.withTimeout(this.client.ping());
+  }
+
+  async run<T>(operation: (client: RedisClientType) => Promise<T>): Promise<T> {
+    await this.ensureConnected();
+    return this.withTimeout(operation(this.client));
+  }
+
+  async ping(): Promise<void> {
+    const result = await this.run((client) => client.ping());
     if (result !== 'PONG') throw new Error('Redis ping failed');
   }
 

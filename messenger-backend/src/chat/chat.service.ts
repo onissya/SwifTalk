@@ -6,10 +6,14 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { Prisma } from '@prisma/client';
+import { PresenceService } from '../realtime/presence.service';
 
 @Injectable()
 export class ChatService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private readonly presence: PresenceService,
+  ) {}
 
   async createChat(
     currentUserId: number,
@@ -91,12 +95,34 @@ export class ChatService {
   async getUserChats(userId: number) {
     const participants = await this.prisma.chatParticipants.findMany({
       where: { userId },
-      include: {
+      orderBy: [
+        { chat: { lastMessageAt: { sort: 'desc', nulls: 'last' } } },
+        { chat: { createdAt: 'desc' } },
+      ],
+      select: {
+        chatId: true,
         chat: {
-          include: {
+          select: {
+            createdAt: true,
+            lastMessageAt: true,
+            participants: {
+              where: { userId: { not: userId } },
+              select: {
+                lastReadMessageId: true,
+                user: {
+                  select: {
+                    id: true,
+                    username: true,
+                    name: true,
+                    lastSeenAt: true,
+                  },
+                },
+              },
+            },
             messages: {
-              orderBy: { id: 'desc' },
+              orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
               take: 1,
+              select: { content: true },
             },
           },
         },
@@ -122,11 +148,40 @@ export class ChatService {
       unreadRows.map((row) => [row.chatId, Number(row.unreadMessages)]),
     );
 
-    return participants.map((p) => ({
-      chatId: p.chatId,
-      lastMessage: p.chat.messages[0]?.content ?? null,
-      unreadMessages: unreadMap.get(p.chatId) ?? 0,
-    }));
+    const peers = participants.map((p) => p.chat.participants[0].user);
+    const presence = await this.presence.getStatuses(
+      peers.map((peer) => ({
+        id: peer.id,
+        lastSeenAt: peer.lastSeenAt,
+      })),
+    );
+
+    return participants.map((p) => {
+      const peerParticipant = p.chat.participants[0];
+      const publicPeer = {
+        id: peerParticipant.user.id,
+        username: peerParticipant.user.username,
+        name: peerParticipant.user.name,
+      };
+      const snapshot = presence.get(peerParticipant.user.id) ?? {
+        status: 'unknown' as const,
+        lastSeenAt: null,
+      };
+      return {
+        chatId: p.chatId,
+        peer: {
+          ...publicPeer,
+          presence: {
+            status: snapshot.status,
+            lastSeenAt: snapshot.lastSeenAt?.toISOString() ?? null,
+          },
+        },
+        peerLastReadMessageId: peerParticipant.lastReadMessageId,
+        lastMessage: p.chat.messages[0]?.content ?? null,
+        lastMessageAt: p.chat.lastMessageAt,
+        unreadMessages: unreadMap.get(p.chatId) ?? 0,
+      };
+    });
   }
 
   async markChatRead(userId: number, chatId: number, lastMessageId: number) {

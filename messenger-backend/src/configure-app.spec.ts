@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import {
   allowConfiguredOrigin,
+  allowValidatedSocketOrigin,
   allowValidatedFrontendOrigin,
   configureApp,
 } from './configure-app';
@@ -29,11 +30,35 @@ it('uses the same validated origin for Socket.IO CORS', () => {
     useGlobalFilters: jest.fn(),
     enableCors: jest.fn(),
   } as unknown as INestApplication;
-  configureApp(app, 'http://localhost:3000');
+  configureApp(app, 'http://localhost:3000', jest.fn() as never);
   const callback = jest.fn();
 
   allowValidatedFrontendOrigin('http://localhost:3000', callback);
   expect(callback).toHaveBeenCalledWith(null, true);
   allowValidatedFrontendOrigin('http://localhost:3000/', callback);
+  expect(callback).toHaveBeenLastCalledWith(null, false);
+});
+
+it('requires the exact configured Origin before accepting a Socket.IO transport', () => {
+  const app = {
+    use: jest.fn(),
+    useGlobalPipes: jest.fn(),
+    useGlobalFilters: jest.fn(),
+    enableCors: jest.fn(),
+  } as unknown as INestApplication;
+  configureApp(app, 'http://localhost:3000', jest.fn() as never);
+  const callback = jest.fn();
+
+  allowValidatedSocketOrigin(
+    { headers: { origin: 'http://localhost:3000' } } as never,
+    callback,
+  );
+  expect(callback).toHaveBeenLastCalledWith(null, true);
+  allowValidatedSocketOrigin(
+    { headers: { origin: 'http://localhost:3000/' } } as never,
+    callback,
+  );
+  expect(callback).toHaveBeenLastCalledWith(null, false);
+  allowValidatedSocketOrigin({ headers: {} } as never, callback);
   expect(callback).toHaveBeenLastCalledWith(null, false);
 });

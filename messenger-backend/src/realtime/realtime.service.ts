@@ -19,13 +19,25 @@ export class RealtimeService {
   }
 
   // 🟢 ONLINE
-  emitUserOnline(userId: number) {
-    this.io.emit('user_online', { userId });
+  emitUserOnline(userId: number, recipientUserIds: number[]): void {
+    for (const recipientUserId of recipientUserIds) {
+      this.server
+        ?.to(`user_${recipientUserId}`)
+        .emit('user_online', { userId });
+    }
   }
 
   // 🔴 OFFLINE
-  emitUserOffline(userId: number) {
-    this.io.emit('user_offline', { userId });
+  emitUserOffline(
+    userId: number,
+    lastSeenAt: string,
+    recipientUserIds: number[],
+  ): void {
+    for (const recipientUserId of recipientUserIds) {
+      this.server
+        ?.to(`user_${recipientUserId}`)
+        .emit('user_offline', { userId, lastSeenAt });
+    }
   }
 
   // 💬 NEW MESSAGE
@@ -34,8 +46,16 @@ export class RealtimeService {
   }
 
   // ✅ READ RECEIPT
-  emitMessagesRead(chatId: number, userId: number) {
-    this.io.to(`chat_${chatId}`).emit('messages_read', { userId, chatId });
+  emitMessagesRead(chatId: number, userId: number, lastReadMessageId: number) {
+    this.io.to(`chat_${chatId}`).emit('messages_read', {
+      userId,
+      chatId,
+      lastReadMessageId,
+    });
+  }
+
+  disconnectUser(userId: number) {
+    this.server?.in(`user_${userId}`).disconnectSockets(true);
   }
 
   // ⌨️ TYPING START

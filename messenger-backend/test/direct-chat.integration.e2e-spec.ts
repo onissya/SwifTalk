@@ -2,8 +2,11 @@ import { ConfigService } from '@nestjs/config';
 import { BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../src/prisma.service';
 import { ChatService } from '../src/chat/chat.service';
+import { assertDedicatedTestDatabaseUrl } from './test-env-guard';
 
 const disposableUrl = process.env.PHASE1_TEST_DATABASE_URL;
+if (disposableUrl)
+  assertDedicatedTestDatabaseUrl(disposableUrl, 'PHASE1_TEST_DATABASE_URL');
 const suite = disposableUrl ? describe : describe.skip;
 
 suite('direct chat uniqueness (disposable database only)', () => {
@@ -55,7 +58,7 @@ suite('direct chat uniqueness (disposable database only)', () => {
       },
     });
     users = [first.id, second.id];
-    const service = new ChatService(prisma);
+    const service = new ChatService(prisma, {} as never);
 
     const results = await Promise.allSettled([
       service.createChat(first.id, second.id, 'integration test'),

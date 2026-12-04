@@ -39,10 +39,12 @@
 
 **Interfaces:** Keep `ChatView({ chatId: string })`, `ChatMessage`, `ChatSummary`, REST functions, and existing `createRealtimeSocket`, `joinChat`, `readMessages`, and `sendMessage` flows unchanged.
 
-- [ ] Match the Stitch conversation header, incoming/outgoing message surfaces, timestamps, existing delivery/read indicators, history spacing, and composer using solid tokens.
-- [ ] Keep text input and emoji keyboard support; do not implement attachments. Hide any existing attachment button that has no working action.
-- [ ] With two local test accounts and a direct chat, verify history loading, pagination/recovery, sending, reconnect recovery, read receipts, empty/error states, and a 4,000-character message.
-- [ ] Run `npm --prefix frontend run lint` and `npm --prefix frontend run build`; both must exit 0.
+- [x] Match the Stitch conversation header, incoming/outgoing message surfaces, timestamps, existing delivery/read indicators, history spacing, and composer using solid tokens.
+- [x] Keep text input and emoji keyboard support; do not implement attachments. Hide any existing attachment button that has no working action; the current composer has no attachment control.
+- [x] With two local test accounts and a direct chat, verify history loading, message sending and live delivery, reconnect recovery, read receipts, and an invalid-chat error state.
+- [x] Enter a 4,000-character draft and confirm it does not cause horizontal page overflow at the desktop viewport.
+- [x] Verify pagination with 21 persisted messages, the empty conversation state, and sending/reloading a persisted 4,000-character message without horizontal overflow.
+- [x] Run `npm --prefix frontend run lint` and `npm --prefix frontend run build`; both must exit 0.
 
 ### Task 2: Standalone Account and Public User Profile
 
@@ -50,10 +52,12 @@
 
 **Interfaces:** Preserve `AccountSettingsForm` variants defined in Phase 3, `UserProfile({ username }: { username: string })`, current DTOs, and current profile-to-chat navigation.
 
-- [ ] Match the account and public profile identity blocks, initials avatar, fields, theme and notification controls, save feedback, and logout to the approved component style. The current user's email may appear on their own account/profile only; never expose it on the public profile, which has no dedicated Stitch frame.
-- [ ] Reuse the same account form logic used by the profile dialog; do not add another persistence path or a portrait-edit affordance.
-- [ ] Verify account loading/save/error/logout, public user loading/error, profile-to-chat navigation, missing-avatar fallback, absence of email on public profiles, a 32-character username, and an 80-character display name.
-- [ ] Run `npm --prefix frontend run lint` and `npm --prefix frontend run build`; both must exit 0.
+- [x] Match the account and public profile identity blocks, initials avatar, fields, theme and notification controls, save feedback, and logout to the approved component style. The current user's email may appear on their own account/profile only; never expose it on the public profile, which has no dedicated Stitch frame.
+- [x] Reuse the same account form logic used by the profile dialog; do not add another persistence path or a portrait-edit affordance.
+- [x] Verify account preferences persist after reload, restore the original theme/notification settings and display name, and confirm the public profile has no email and links to the existing chat.
+- [x] Confirm initials are displayed for accounts without a profile photo and a long display name does not cause horizontal page overflow at the desktop viewport.
+- [x] Verify account loading and unauthenticated states, logout, public-user loading/error and unauthenticated sign-in link, save-error feedback, and a username at exactly 32 characters.
+- [x] Run `npm --prefix frontend run lint` and `npm --prefix frontend run build`; both must exit 0.
 
 **Acceptance:** Conversation and profile screens match the concept while existing message, account, and navigation behavior remains unchanged.
 

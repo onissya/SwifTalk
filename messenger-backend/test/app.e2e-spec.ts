@@ -12,9 +12,9 @@ describe('AppController (e2e)', () => {
     process.env.DATABASE_URL = 'postgresql://test:test@localhost:5432/test';
     process.env.REDIS_URL = 'redis://localhost:6379';
     process.env.FRONTEND_ORIGIN = 'http://localhost:3000';
-    process.env.JWT_SECRET = 'test-secret';
-    process.env.DATABASE_URL = 'postgresql://test:test@localhost:5432/test';
-    process.env.REDIS_URL = 'redis://localhost:6379';
+    process.env.JWT_SECRET = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    process.env.CSRF_SECRET = 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
+    process.env.AUTH_COOKIE_SECURE = 'false';
 
     const { AppModule } = await import('../src/app.module');
 
@@ -26,7 +26,8 @@ describe('AppController (e2e)', () => {
       .compile();
 
     app = moduleFixture.createNestApplication();
-    configureApp(app, 'http://localhost:3000');
+    const { CsrfService } = await import('../src/common/csrf/csrf.service');
+    configureApp(app, 'http://localhost:3000', app.get(CsrfService).protection);
     await app.init();
   });
 
@@ -61,8 +62,13 @@ describe('AppController (e2e)', () => {
   });
 
   it('returns the shared error shape for validation failures', async () => {
-    const response = await request(app.getHttpServer())
+    const client = request.agent(app.getHttpServer());
+    const csrf = (await client.get('/auth/csrf').expect(200)).body as {
+      csrfToken: string;
+    };
+    const response = await client
       .post('/auth/register')
+      .set('X-CSRF-Token', csrf.csrfToken)
       .send({
         email: 'test@example.com',
         username: 'tester',

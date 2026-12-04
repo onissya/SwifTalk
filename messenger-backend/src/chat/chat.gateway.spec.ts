@@ -1,82 +1,253 @@
 import * as jwt from 'jsonwebtoken';
+import { ConfigService } from '@nestjs/config';
 import { MessagesService } from '../messages/messages.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { PresenceService } from '../realtime/presence.service';
 import { ChatGateway } from './chat.gateway';
 import { ChatService } from './chat.service';
-import { ConfigService } from '@nestjs/config';
+import { Server, Socket } from 'socket.io';
+
+const secret = 'gateway-test-secret';
+const origin = 'http://localhost:3000';
 
 describe('ChatGateway', () => {
-  const originalSecret = process.env.JWT_SECRET;
   const createMessage = jest.fn();
   const isUserInChat = jest.fn();
+  const markChatRead = jest.fn();
   const emitUserOnline = jest.fn();
+  const emitUserOffline = jest.fn();
+  const registerConnection = jest.fn();
+  const unregisterConnection = jest.fn();
+  const heartbeat = jest.fn();
   const emitNewMessage = jest.fn();
-  const messagesService = {
-    createMessage,
-  } as unknown as MessagesService;
-  const chatService = {
-    isUserInChat,
-  } as unknown as ChatService;
+  const emitMessagesRead = jest.fn();
+  const setServer = jest.fn();
+  const messagesService = { createMessage } as unknown as MessagesService;
+  const chatService = { isUserInChat, markChatRead } as unknown as ChatService;
   const realtimeService = {
     emitUserOnline,
+    emitUserOffline,
     emitNewMessage,
+    emitMessagesRead,
+    setServer,
   } as unknown as RealtimeService;
+  const presenceService = {
+    registerConnection,
+    unregisterConnection,
+    heartbeat,
+  } as unknown as PresenceService;
   const configService = {
-    getOrThrow: () => 'test-secret',
+    getOrThrow: (key: string) => (key === 'JWT_SECRET' ? secret : origin),
   } as unknown as ConfigService;
 
   let gateway: ChatGateway;
 
   beforeEach(() => {
-    process.env.JWT_SECRET = 'test-secret';
     jest.clearAllMocks();
+    registerConnection.mockResolvedValue(undefined);
+    unregisterConnection.mockResolvedValue(undefined);
+    heartbeat.mockResolvedValue(undefined);
     gateway = new ChatGateway(
       messagesService,
       chatService,
       realtimeService,
+      presenceService,
       configService,
     );
   });
 
-  afterAll(() => {
-    if (originalSecret === undefined) delete process.env.JWT_SECRET;
-    else process.env.JWT_SECRET = originalSecret;
-  });
-
-  it('uses the JWT sub claim as the connected user id', () => {
-    const client = {
-      id: 'socket-1',
+  it('authenticates a connection from the HttpOnly session cookie', () => {
+    let middleware:
+      | ((socket: Socket, next: (error?: Error) => void) => void)
+      | undefined;
+    const server = {
+      use: (handler: typeof middleware) => {
+        middleware = handler;
+      },
+    } as unknown as Server;
+    gateway.afterInit(server);
+    const socket = {
       data: {},
       handshake: {
-        auth: {
-          token: jwt.sign(
-            { sub: 42, username: 'alice' },
-            process.env.JWT_SECRET!,
-          ),
+        headers: {
+          cookie: `swifttalk_session=${jwt.sign({ sub: 42 }, secret, { expiresIn: '1h' })}`,
+          origin,
         },
       },
-      disconnect: jest.fn(),
-    } as unknown as Parameters<ChatGateway['handleConnection']>[0];
+    } as unknown as Socket;
+    const next = jest.fn();
 
-    gateway.handleConnection(client);
+    middleware?.(socket, next);
 
-    expect(client.data.userId).toBe(42);
-    expect(emitUserOnline).toHaveBeenCalledWith(42);
+    expect(socket.data).toMatchObject({ userId: 42 });
+    expect(typeof (socket.data as { expiresAtMs?: unknown }).expiresAtMs).toBe(
+      'number',
+    );
+    expect(next).toHaveBeenCalledWith();
   });
 
-  it('delegates message creation without emitting a duplicate event', async () => {
-    const client = { data: { userId: 42 } } as unknown as Parameters<
-      ChatGateway['send']
-    >[0];
+  it('rejects invalid connection credentials with a generic connect error', () => {
+    let middleware:
+      | ((socket: Socket, next: (error?: Error) => void) => void)
+      | undefined;
+    gateway.afterInit({
+      use: (handler: typeof middleware) => {
+        middleware = handler;
+      },
+    } as unknown as Server);
+    const socket = {
+      data: {},
+      handshake: { headers: { cookie: 'swifttalk_session=bad', origin } },
+    } as unknown as Socket;
+    const next = jest.fn();
+
+    middleware?.(socket, next);
+
+    const call = next.mock.calls.at(0) as
+      | [Error & { data?: unknown }]
+      | undefined;
+    const error = call?.[0];
+    if (!error) throw new Error('Expected the Socket.IO middleware to reject.');
+    expect(error.message).toBe('Unauthorized');
+    expect(error.data).toEqual({ code: 'UNAUTHORIZED' });
+    expect(error.message).not.toContain('bad');
+  });
+
+  it('registers an authenticated socket and removes its lease at JWT expiry', async () => {
+    jest.useFakeTimers();
+    const disconnect = jest.fn();
+    const join = jest.fn();
+    const client = {
+      id: 'socket-1',
+      data: { userId: 42, expiresAtMs: Date.now() + 1000 },
+      connected: true,
+      join,
+      disconnect,
+    } as unknown as Parameters<ChatGateway['handleConnection']>[0];
+
+    await gateway.handleConnection(client);
+    expect(join).toHaveBeenCalledWith('user_42');
+    expect(registerConnection).toHaveBeenCalledWith(42, 'socket-1');
+    jest.advanceTimersByTime(1000);
+    expect(disconnect).toHaveBeenCalledWith(true);
+    await gateway.handleDisconnect(client);
+    expect(unregisterConnection).toHaveBeenCalledWith(42, 'socket-1');
+    expect(emitUserOnline).not.toHaveBeenCalled();
+    expect(emitUserOffline).not.toHaveBeenCalled();
+    jest.useRealTimers();
+  });
+
+  it('ignores heartbeat payloads and throttles rapid socket heartbeats', async () => {
+    const client = {
+      id: 'socket-2',
+      data: { userId: 42, presenceLastHeartbeatAt: Date.now() - 11_000 },
+    } as unknown as Parameters<ChatGateway['heartbeat']>[0];
+
+    await gateway.heartbeat(client);
+    await gateway.heartbeat(client);
+
+    expect(heartbeat).toHaveBeenCalledTimes(1);
+    expect(heartbeat).toHaveBeenCalledWith(42, 'socket-2');
+  });
+
+  it('leaves only the calling socket from a chat room', async () => {
+    const leave = jest.fn();
+    const ack = jest.fn();
+
+    await gateway.leave(
+      { id: 'socket-3', data: { userId: 42 }, leave } as never,
+      { chatId: 8 },
+      ack,
+    );
+
+    expect(leave).toHaveBeenCalledWith('chat_8');
+    expect(ack).toHaveBeenCalledWith({ ok: true, chatId: 8 });
+  });
+
+  it('keeps an authenticated socket connected when Redis presence fails', async () => {
+    const disconnect = jest.fn();
+    registerConnection.mockRejectedValueOnce(new Error('redis unavailable'));
+    const client = {
+      id: 'socket-4',
+      data: { userId: 42 },
+      connected: true,
+      join: jest.fn(),
+      disconnect,
+    } as unknown as Parameters<ChatGateway['handleConnection']>[0];
+
+    await gateway.handleConnection(client);
+
+    expect(disconnect).not.toHaveBeenCalled();
+  });
+
+  it('acknowledges a membership denial without disconnecting the socket', async () => {
+    const disconnect = jest.fn();
+    const ack = jest.fn();
+    isUserInChat.mockResolvedValue(false);
+
+    await gateway.join(
+      { data: { userId: 42 }, disconnect } as never,
+      { chatId: 8 },
+      ack,
+    );
+
+    expect(ack).toHaveBeenCalledTimes(1);
+    expect(ack).toHaveBeenCalledWith({
+      ok: false,
+      error: { code: 'FORBIDDEN', message: 'Forbidden' },
+    });
+    expect(disconnect).not.toHaveBeenCalled();
+  });
+
+  it('delegates message creation and acknowledges its persisted result once', async () => {
+    const client = { data: { userId: 42 } };
     const message = { id: 7, content: 'hello' };
+    const ack = jest.fn();
     isUserInChat.mockResolvedValue(true);
     createMessage.mockResolvedValue(message);
 
-    await expect(
-      gateway.send(client, { chatId: 3, content: 'hello' }),
-    ).resolves.toBe(message);
+    await gateway.send(client as never, { chatId: 3, content: 'hello' }, ack);
 
-    expect(createMessage).toHaveBeenCalledTimes(1);
+    expect(createMessage).toHaveBeenCalledWith(42, 3, 'hello');
+    expect(ack).toHaveBeenCalledTimes(1);
+    expect(ack).toHaveBeenCalledWith({ ok: true, message });
     expect(emitNewMessage).not.toHaveBeenCalled();
+  });
+
+  it('returns a safe error acknowledgement when message creation fails', async () => {
+    const ack = jest.fn();
+    isUserInChat.mockResolvedValue(true);
+    createMessage.mockRejectedValue(new Error('database password secret'));
+
+    await gateway.send(
+      { data: { userId: 42 } } as never,
+      { chatId: 3, content: 'hello' },
+      ack,
+    );
+
+    expect(ack).toHaveBeenCalledTimes(1);
+    expect(ack).toHaveBeenCalledWith({
+      ok: false,
+      error: { code: 'INTERNAL_SERVER_ERROR', message: 'Request failed' },
+    });
+  });
+
+  it('acknowledges and broadcasts the persisted read marker', async () => {
+    const ack = jest.fn();
+    isUserInChat.mockResolvedValue(true);
+    markChatRead.mockResolvedValue({ lastReadMessageId: 15 });
+
+    await gateway.read(
+      { data: { userId: 42 } } as never,
+      { chatId: 3, lastMessageId: 10 },
+      ack,
+    );
+
+    expect(emitMessagesRead).toHaveBeenCalledWith(3, 42, 15);
+    expect(ack).toHaveBeenCalledWith({
+      ok: true,
+      chatId: 3,
+      lastReadMessageId: 15,
+    });
   });
 });

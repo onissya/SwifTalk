@@ -9,6 +9,8 @@ describe('RedisService', () => {
     isOpen: false,
     connect: jest.fn(),
     ping: jest.fn(),
+    get: jest.fn(),
+    eval: jest.fn(),
     destroy: jest.fn(),
     on: jest.fn(),
   };
@@ -40,6 +42,40 @@ describe('RedisService', () => {
     });
     client.ping.mockResolvedValue('NOPE');
     await expect(service.ping()).rejects.toThrow('Redis ping failed');
+  });
+
+  it('connects lazily before a command and reuses the single client', async () => {
+    client.connect.mockImplementation(() => {
+      client.isOpen = true;
+      return Promise.resolve();
+    });
+    const result = await service.run((redis) => redis.get('key'));
+    expect(result).toBeUndefined();
+    expect(createClient).toHaveBeenCalledTimes(1);
+    expect(client.connect).toHaveBeenCalledTimes(1);
+    expect(client.get).toHaveBeenCalledWith('key');
+  });
+
+  it('times out slow Redis commands', async () => {
+    jest.useFakeTimers();
+    client.connect.mockImplementation(() => {
+      client.isOpen = true;
+      return Promise.resolve();
+    });
+    client.get.mockReturnValue(new Promise(() => undefined));
+    const pending = service.run((redis) => redis.get('slow'));
+    const assertion = expect(pending).rejects.toThrow(
+      'Redis operation timed out',
+    );
+    await jest.advanceTimersByTimeAsync(2_000);
+    await assertion;
+    jest.useRealTimers();
+  });
+
+  it('ping uses the shared connection helper', async () => {
+    const run = jest.spyOn(service, 'run').mockResolvedValue('PONG');
+    await service.ping();
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   it('reports failed connections and can recover on a later check', async () => {
