@@ -93,6 +93,60 @@ describe('ChatService.createChat', () => {
   );
 });
 
+describe('ChatService.getOrCreateFavorite', () => {
+  it('creates one owner-only favorites chat', async () => {
+    const create = jest.fn().mockResolvedValue({ id: 15 });
+    const prisma = {
+      chat: { findUnique: jest.fn().mockResolvedValue(null) },
+      $transaction: jest.fn((action: (tx: unknown) => unknown) =>
+        action({ chat: { create } }),
+      ),
+    } as unknown as PrismaService;
+    const service = new ChatService(prisma, {} as never);
+
+    await expect(service.getOrCreateFavorite(7)).resolves.toEqual({ id: 15 });
+    expect(create).toHaveBeenCalledWith({
+      data: {
+        name: 'Избранное',
+        favoriteOwner: { connect: { id: 7 } },
+        participants: { create: [{ user: { connect: { id: 7 } } }] },
+      },
+      select: { id: true },
+    });
+  });
+
+  it('returns the existing favorites chat without writing', async () => {
+    const transaction = jest.fn();
+    const prisma = {
+      chat: { findUnique: jest.fn().mockResolvedValue({ id: 15 }) },
+      $transaction: transaction,
+    } as unknown as PrismaService;
+    const service = new ChatService(prisma, {} as never);
+
+    await expect(service.getOrCreateFavorite(7)).resolves.toEqual({ id: 15 });
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('recovers a concurrent owner unique-key conflict', async () => {
+    const conflict = new Prisma.PrismaClientKnownRequestError('unique', {
+      code: 'P2002',
+      clientVersion: 'test',
+      meta: { target: ['favoriteOwnerId'] },
+    });
+    const findUnique = jest
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 15 });
+    const prisma = {
+      chat: { findUnique },
+      $transaction: jest.fn().mockRejectedValue(conflict),
+    } as unknown as PrismaService;
+    const service = new ChatService(prisma, {} as never);
+
+    await expect(service.getOrCreateFavorite(7)).resolves.toEqual({ id: 15 });
+  });
+});
+
 describe('ChatService.getUserChats', () => {
   const lastMessageAt = new Date('2026-11-30T12:00:00.000Z');
   const lastSeenAt = new Date('2026-11-29T12:00:00.000Z');
@@ -106,6 +160,7 @@ describe('ChatService.getUserChats', () => {
     {
       chatId: 10,
       chat: {
+        favoriteOwnerId: null,
         createdAt: new Date('2026-11-20T12:00:00.000Z'),
         lastMessageAt,
         participants: [{ user: peer, lastReadMessageId: 8 }],
@@ -137,6 +192,7 @@ describe('ChatService.getUserChats', () => {
     await expect(service.getUserChats(1)).resolves.toEqual([
       {
         chatId: 10,
+        kind: 'DIRECT',
         peer: {
           id: peer.id,
           username: peer.username,
@@ -188,6 +244,7 @@ describe('ChatService.getUserChats', () => {
         chatId: true,
         chat: {
           select: {
+            favoriteOwnerId: true,
             createdAt: true,
             lastMessageAt: true,
             participants: {
@@ -213,6 +270,45 @@ describe('ChatService.getUserChats', () => {
         },
       },
     });
+  });
+
+  it('maps favorites without peer or unread state', async () => {
+    const getStatuses = jest.fn().mockResolvedValue(new Map());
+    const service = new ChatService(
+      {
+        chatParticipants: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              chatId: 11,
+              chat: {
+                favoriteOwnerId: 1,
+                createdAt: new Date('2026-11-30T12:00:00.000Z'),
+                lastMessageAt,
+                participants: [],
+                messages: [{ content: 'saved note', createdAt: lastMessageAt }],
+              },
+            },
+          ]),
+        },
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValue([{ chatId: 11, unreadMessages: 0 }]),
+      } as unknown as PrismaService,
+      { getStatuses } as never,
+    );
+
+    await expect(service.getUserChats(1)).resolves.toEqual([
+      {
+        chatId: 11,
+        kind: 'FAVORITES',
+        peer: null,
+        peerLastReadMessageId: null,
+        lastMessage: 'saved note',
+        lastMessageAt,
+        unreadMessages: 0,
+      },
+    ]);
+    expect(getStatuses).toHaveBeenCalledWith([]);
   });
 
   it('rejects_read_by_non_participant', async () => {

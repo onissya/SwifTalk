@@ -23,6 +23,7 @@ model User {
 
   chats    ChatParticipants[]
   messages Messages[]
+  favoriteChat Chat? @relation("FavoriteChatOwner")
 }
 
 model Chat {
@@ -31,6 +32,8 @@ model Chat {
   createdAt    DateTime   @default(now())
   lastMessageAt DateTime?
   directPairKey String?    @unique
+  favoriteOwnerId Int? @unique
+  favoriteOwner User? @relation("FavoriteChatOwner", fields: [favoriteOwnerId], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
   participants ChatParticipants[]
   messages     Messages[]

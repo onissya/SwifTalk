@@ -37,6 +37,11 @@ export class ChatController {
     );
   }
 
+  @Post('favorites')
+  async getOrCreateFavorites(@Req() req: AuthenticatedRequest) {
+    return this.chatService.getOrCreateFavorite(req.user.userId);
+  }
+
   @Get('user')
   async getUserChats(@Req() req: AuthenticatedRequest) {
     const currentUserId = req.user.userId;

@@ -75,11 +75,17 @@ type EventAck<T> =
 )
 @UseFilters(WsExceptionFilter)
 export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
+  private static readonly TYPING_START_MIN_INTERVAL_MS = 1_000;
+  private static readonly TYPING_STATE_TTL_MS = 5_000;
   private readonly logger = new Logger(ChatGateway.name);
   @WebSocketServer()
   server!: Server;
 
   private expiryTimers = new Map<string, NodeJS.Timeout>();
+  private readonly lastTypingStartAt = new Map<string, number>();
+  private readonly activeTyping = new Map<string, Set<number>>();
+  private readonly typingExpiryTimers = new Map<string, NodeJS.Timeout>();
+  private readonly pendingTypingStarts = new Map<string, object>();
 
   constructor(
     private readonly messageService: MessagesService,
@@ -156,6 +162,15 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
     const userId = client.data.userId;
     if (typeof userId !== 'number') return;
+    for (const chatId of [...(this.activeTyping.get(client.id) ?? [])]) {
+      this.stopActiveTyping(client, chatId, userId);
+    }
+    for (const key of this.lastTypingStartAt.keys()) {
+      if (key.startsWith(`${client.id}:`)) this.lastTypingStartAt.delete(key);
+    }
+    for (const key of this.pendingTypingStarts.keys()) {
+      if (key.startsWith(`${client.id}:`)) this.pendingTypingStarts.delete(key);
+    }
     try {
       await this.presenceService.unregisterConnection(userId, client.id);
     } catch {
@@ -187,7 +202,10 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ): Promise<void> {
     await this.withAck(ack, async () => {
       this.getUserId(client);
+      this.pendingTypingStarts.delete(`${client.id}:${chatId}`);
+      this.stopActiveTyping(client, chatId);
       await client.leave(`chat_${chatId}`);
+      this.stopActiveTyping(client, chatId);
       return { chatId };
     });
   }
@@ -300,10 +318,54 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() payload: ChatEventDto,
   ) {
     const userId = this.getUserId(client);
-    if (!(await this.chatService.isUserInChat(userId, payload.chatId))) {
-      return client.disconnect(true);
+    if (!client.rooms.has(`chat_${payload.chatId}`)) return;
+
+    const key = `${client.id}:${payload.chatId}`;
+    const now = Date.now();
+    const lastStartAt = this.lastTypingStartAt.get(key);
+    if (
+      lastStartAt !== undefined &&
+      now - lastStartAt < ChatGateway.TYPING_START_MIN_INTERVAL_MS
+    ) {
+      return;
     }
-    this.realtimeService.emitTyping(payload.chatId, userId, client.id);
+    this.lastTypingStartAt.set(key, now);
+    const attempt = {};
+    this.pendingTypingStarts.set(key, attempt);
+    let isMember: boolean;
+    try {
+      isMember = await this.chatService.isUserInChat(userId, payload.chatId);
+    } catch (error) {
+      if (this.pendingTypingStarts.get(key) === attempt) {
+        this.pendingTypingStarts.delete(key);
+        if (this.lastTypingStartAt.get(key) === now) {
+          this.lastTypingStartAt.delete(key);
+        }
+      }
+      throw error;
+    }
+    if (this.pendingTypingStarts.get(key) !== attempt) return;
+    this.pendingTypingStarts.delete(key);
+    if (!isMember || !client.rooms.has(`chat_${payload.chatId}`)) {
+      if (this.lastTypingStartAt.get(key) === now) {
+        this.lastTypingStartAt.delete(key);
+      }
+      return;
+    }
+
+    const activeChats = this.activeTyping.get(client.id) ?? new Set<number>();
+    activeChats.add(payload.chatId);
+    this.activeTyping.set(client.id, activeChats);
+    this.realtimeService.emitTyping(payload.chatId, userId);
+    const expiryTimer = this.typingExpiryTimers.get(key);
+    if (expiryTimer) clearTimeout(expiryTimer);
+    this.typingExpiryTimers.set(
+      key,
+      setTimeout(
+        () => this.stopActiveTyping(client, payload.chatId, userId),
+        ChatGateway.TYPING_STATE_TTL_MS,
+      ),
+    );
   }
 
   @SubscribeMessage('typing_stop')
@@ -312,9 +374,44 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() payload: ChatEventDto,
   ) {
     const userId = this.getUserId(client);
-    if (!(await this.chatService.isUserInChat(userId, payload.chatId))) {
-      return client.disconnect(true);
+    if (!client.rooms.has(`chat_${payload.chatId}`)) return;
+    const key = `${client.id}:${payload.chatId}`;
+    const attempt = {};
+    this.pendingTypingStarts.set(key, attempt);
+    let isMember: boolean;
+    try {
+      isMember = await this.chatService.isUserInChat(userId, payload.chatId);
+    } catch (error) {
+      if (this.pendingTypingStarts.get(key) === attempt) {
+        this.pendingTypingStarts.delete(key);
+      }
+      throw error;
     }
-    this.realtimeService.emitTypingStop(payload.chatId, userId, client.id);
+    if (this.pendingTypingStarts.get(key) !== attempt) return;
+    if (!isMember || !client.rooms.has(`chat_${payload.chatId}`)) {
+      this.pendingTypingStarts.delete(key);
+      return;
+    }
+    this.stopActiveTyping(client, payload.chatId, userId);
+  }
+
+  private stopActiveTyping(
+    client: AuthenticatedSocket,
+    chatId: number,
+    userId = client.data.userId,
+  ): void {
+    const activeChats = this.activeTyping.get(client.id);
+    const key = `${client.id}:${chatId}`;
+    this.pendingTypingStarts.delete(key);
+    const expiryTimer = this.typingExpiryTimers.get(key);
+    if (expiryTimer) clearTimeout(expiryTimer);
+    this.typingExpiryTimers.delete(key);
+    this.lastTypingStartAt.delete(key);
+    const wasActive = activeChats?.delete(chatId) ?? false;
+    if (!wasActive) return;
+    if (typeof userId === 'number') {
+      this.realtimeService.emitTypingStop(chatId, userId);
+    }
+    if (activeChats?.size === 0) this.activeTyping.delete(client.id);
   }
 }

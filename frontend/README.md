@@ -22,6 +22,13 @@ needed, set `NEXT_PUBLIC_API_URL`, then run `npm ci` and `npm run dev`.
   profile dialog share one socket per tab; peer online and last-seen indicators
   refresh from chat summaries after presence events and reconnects.
 
+The chat list pins the personal Favorites chat first. Direct conversations show
+temporary typing status and active-chat selection. Unicode emoji remain plain
+text. Account theme and notification preference persist through the existing
+account API; enabled notifications show an in-app toast, with a short local
+sound while the window is focused. Browser/system push notifications are not
+part of this local MVP.
+
 The API client sends credentials and fetches a CSRF token before state-changing
 requests. The token stays in module memory; JWTs are never put in browser storage.
 

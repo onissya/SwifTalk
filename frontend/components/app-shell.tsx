@@ -12,7 +12,7 @@ import { ProfileModal } from "@/components/profile-modal";
 import { useRealtime } from "@/components/realtime-provider";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { connected } = useRealtime();
+  const { connected, updateCurrentUser } = useRealtime();
   const router = useRouter();
   const pathname = usePathname();
   const [user, setUser] = useState<CurrentUser | null>(null);
@@ -26,6 +26,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setProfileOpen(false);
     window.requestAnimationFrame(() => profileTriggerRef.current?.focus());
   }, []);
+  const handleUserChange = useCallback(
+    (updated: CurrentUser) => {
+      setUser(updated);
+      updateCurrentUser(updated);
+    },
+    [updateCurrentUser],
+  );
 
   const closeMenu = useCallback(() => {
     setMenuOpen(false);
@@ -68,9 +75,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     getCurrentUser()
-      .then(setUser)
+      .then((current) => {
+        setUser(current);
+        updateCurrentUser(current);
+      })
       .catch(() => setUser(null));
-  }, []);
+  }, [updateCurrentUser]);
 
   async function logout() {
     try {
@@ -202,10 +212,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </p>
               )}
               {user && (
-                <button
-                  className="menu-logout"
-                  onClick={() => void logout()}
-                >
+                <button className="menu-logout" onClick={() => void logout()}>
                   <Icon name="logout" size={20} />
                   Выйти
                 </button>
@@ -220,7 +227,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           user={user}
           online={connected}
           onClose={closeProfile}
-          onUserChange={setUser}
+          onUserChange={handleUserChange}
         />
       )}
     </div>

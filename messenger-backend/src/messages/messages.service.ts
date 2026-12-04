@@ -35,42 +35,69 @@ export class MessagesService {
       throw new ForbiddenException('You are not in this chat');
     }
 
-    const message = await this.prisma.$transaction(async (transaction) => {
-      const createdMessage = await transaction.messages.create({
-        data: {
-          content,
-          chatId,
-          senderId: userId,
-        },
-      });
+    const { message, recipientUserIds } = await this.prisma.$transaction(
+      async (transaction) => {
+        const participants = await transaction.chatParticipants.findMany({
+          where: { chatId },
+          select: { userId: true },
+        });
+        const createdMessage = await transaction.messages.create({
+          data: {
+            content,
+            chatId,
+            senderId: userId,
+          },
+        });
 
-      await transaction.chatParticipants.updateMany({
-        where: {
-          userId,
-          chatId,
-          OR: [
-            { lastReadMessageId: null },
-            { lastReadMessageId: { lt: createdMessage.id } },
-          ],
-        },
-        data: { lastReadMessageId: createdMessage.id },
-      });
+        await transaction.chatParticipants.updateMany({
+          where: {
+            userId,
+            chatId,
+            OR: [
+              { lastReadMessageId: null },
+              { lastReadMessageId: { lt: createdMessage.id } },
+            ],
+          },
+          data: { lastReadMessageId: createdMessage.id },
+        });
 
-      await transaction.chat.updateMany({
-        where: {
-          id: chatId,
-          OR: [
-            { lastMessageAt: null },
-            { lastMessageAt: { lt: createdMessage.createdAt } },
-          ],
-        },
-        data: { lastMessageAt: createdMessage.createdAt },
-      });
+        await transaction.chat.updateMany({
+          where: {
+            id: chatId,
+            OR: [
+              { lastMessageAt: null },
+              { lastMessageAt: { lt: createdMessage.createdAt } },
+            ],
+          },
+          data: { lastMessageAt: createdMessage.createdAt },
+        });
 
-      return createdMessage;
-    });
+        return {
+          message: createdMessage,
+          recipientUserIds: participants
+            .map((participant) => participant.userId)
+            .filter((participantId) => participantId !== userId),
+        };
+      },
+    );
 
     this.realtimeService.emitNewMessage(chatId, message);
+    if (recipientUserIds.length > 0) {
+      const preview = Array.from(content.replace(/\s+/gu, ' ').trim())
+        .slice(0, 80)
+        .join('');
+      try {
+        this.realtimeService.emitMessageNotification(recipientUserIds, {
+          chatId,
+          messageId: message.id,
+          senderId: userId,
+          preview,
+          createdAt: message.createdAt.toISOString(),
+        });
+      } catch {
+        // The message is already committed; a notification must not fail its acknowledgement.
+      }
+    }
 
     return message;
   }
