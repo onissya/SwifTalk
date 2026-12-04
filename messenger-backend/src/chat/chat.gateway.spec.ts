@@ -329,6 +329,76 @@ describe('ChatGateway', () => {
     expect(emitTypingStop).toHaveBeenCalledWith(3, 42);
   });
 
+  it('does not broadcast a typing start after a concurrent stop', async () => {
+    const client = {
+      id: 'socket-typing-stop-race',
+      data: { userId: 42 },
+      rooms: new Set(['socket-typing-stop-race', 'chat_3']),
+    } as never;
+    let resolveStartMembership!: (isMember: boolean) => void;
+    isUserInChat
+      .mockReturnValueOnce(
+        new Promise<boolean>((resolve) => {
+          resolveStartMembership = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(true);
+
+    const pendingStart = gateway.typingStart(client, { chatId: 3 });
+    await gateway.typingStop(client, { chatId: 3 });
+    resolveStartMembership(true);
+    await pendingStart;
+
+    expect(emitTyping).not.toHaveBeenCalled();
+    expect(emitTypingStop).not.toHaveBeenCalled();
+  });
+
+  it('does not broadcast a typing start after leaving the chat', async () => {
+    const rooms = new Set(['socket-typing-leave-race', 'chat_3']);
+    const client = {
+      id: 'socket-typing-leave-race',
+      data: { userId: 42 },
+      rooms,
+      leave: jest.fn((room: string) => {
+        rooms.delete(room);
+        return Promise.resolve();
+      }),
+    } as never;
+    let resolveStartMembership!: (isMember: boolean) => void;
+    isUserInChat.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        resolveStartMembership = resolve;
+      }),
+    );
+
+    const pendingStart = gateway.typingStart(client, { chatId: 3 });
+    await gateway.leave(client, { chatId: 3 }, jest.fn());
+    resolveStartMembership(true);
+    await pendingStart;
+
+    expect(emitTyping).not.toHaveBeenCalled();
+    expect(rooms.has('chat_3')).toBe(false);
+  });
+
+  it('clears a failed typing membership check so a later start can retry', async () => {
+    const client = {
+      id: 'socket-typing-retry',
+      data: { userId: 42 },
+      rooms: new Set(['socket-typing-retry', 'chat_3']),
+    } as never;
+    isUserInChat
+      .mockRejectedValueOnce(new Error('Database unavailable'))
+      .mockResolvedValueOnce(true);
+
+    await expect(gateway.typingStart(client, { chatId: 3 })).rejects.toThrow(
+      'Database unavailable',
+    );
+    await gateway.typingStart(client, { chatId: 3 });
+
+    expect(emitTyping).toHaveBeenCalledTimes(1);
+    await gateway.handleDisconnect(client);
+  });
+
   it('clears active typing when the socket disconnects', async () => {
     const client = {
       id: 'socket-typing-disconnect',
