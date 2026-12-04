@@ -14,7 +14,7 @@
 
 - An account is online while it has at least one authenticated Socket.IO connection in the `/chats` route tree. A user with multiple tabs stays online until their final connection closes or its heartbeat lease expires.
 - Send a presence heartbeat every `PRESENCE_HEARTBEAT_INTERVAL_MS = 15_000`; use `PRESENCE_TTL_MS = 45_000` and `PRESENCE_SWEEP_INTERVAL_MS = 15_000`. Keep the constants in one presence configuration module; do not add a new dependency for scheduling.
-- Emit `user_online` only when the user's active-connection count changes from zero to one. Persist `lastSeenAt` and emit `user_offline` only when it changes from one to zero. Heartbeats do not write PostgreSQL.
+- Emit `user_online` only when the user's active-connection count changes from zero to one. Persist `lastSeenAt` and emit `user_offline` only when it changes from one to zero. Send these events only to authenticated users who share a chat with the account; do not broadcast presence globally. Heartbeats do not write PostgreSQL.
 - Redis is the source of current online state; PostgreSQL stores only nullable `User.lastSeenAt`. Do not add an `isOnline` database column or persist heartbeat records.
 - Presence keys are server-generated from authenticated `socket.data.userId` and `socket.id`. Ignore client-supplied user IDs, socket IDs, TTLs, or timestamps. `presence_heartbeat` has no payload and is rate-limited server-side.
 - Use atomic Redis scripts for connection registration, refresh, removal, and expiration cleanup. Use `SCAN`, never `KEYS`; do not flush Redis or reset any Docker volume.
@@ -43,8 +43,8 @@
 ## Contracts
 
 - Presence heartbeat: client emits `presence_heartbeat` with no payload every 15 seconds while the authenticated shared socket is connected. The server derives user and connection IDs from the socket. Ignore heartbeats arriving less than 10 seconds after the previous accepted heartbeat for that socket.
-- `user_online`: `{ userId: number }`, emitted to authenticated sockets only on offline-to-online transition.
-- `user_offline`: `{ userId: number, lastSeenAt: string }`, with an ISO timestamp matching the value just persisted in PostgreSQL; emitted only on online-to-offline transition during normal operation. If a process stops between persistence and pending-key cleanup, recovery may emit the same transition again; clients apply it idempotently and reconcile from `GET /chat/user` after reconnect.
+- `user_online`: `{ userId: number }`, emitted to authenticated sockets belonging to users who share a chat with the account, only on offline-to-online transition.
+- `user_offline`: `{ userId: number, lastSeenAt: string }`, with an ISO timestamp matching the value just persisted in PostgreSQL; emitted to authenticated chat peers only and only on online-to-offline transition during normal operation. If a process stops between persistence and pending-key cleanup, recovery may emit the same transition again; clients apply it idempotently and reconcile from `GET /chat/user` after reconnect.
 - `ChatSummary.peer.presence`: `{ status: 'online' | 'offline' | 'unknown', lastSeenAt: string | null }`. `lastSeenAt` is `null` for users who have never had a completed online session; when online, the UI shows “В сети” and retains the prior timestamp in the payload.
 - `leave_chat` request: `{ chatId: number }`; acknowledgement: `{ ok: true, chatId: number }` or the phase 4 safe error acknowledgement. It removes only the sender socket from `chat_${chatId}` and never disconnects the socket.
 

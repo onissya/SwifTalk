@@ -18,9 +18,14 @@ PostgreSQL и Redis работают только во внутренней Dock
 
 ```powershell
 Copy-Item .env.example .env
+# Generate two independent values and place them in JWT_SECRET and CSRF_SECRET:
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
 docker compose up --build -d
 docker compose ps
 ```
+
+Run the command twice; keep `AUTH_COOKIE_SECURE=false` for the local HTTP demo.
+Never commit `.env` or reuse the same value for both secrets.
 
 После запуска:
 
@@ -61,16 +66,51 @@ docker compose down
 
 Откройте `http://localhost:3000` на том же компьютере. Порты контейнеров привязаны к loopback-интерфейсу `127.0.0.1`, поэтому из локальной сети подключиться к приложению нельзя. Параметры `.env` оставьте с `localhost`; входящие правила Windows Firewall не нужны.
 
-## Граница авторизации Phase 0
+## Авторизация и пользователи
 
-Phase 0 не выдаёт и не обрабатывает auth cookies. `credentials: true` только резервирует CORS-контракт для следующей фазы.
+Регистрация и вход доступны на `/register` и `/login`. JWT передаётся только в
+HttpOnly cookie с `SameSite=Lax`, `Path=/` и сроком действия один час.
+Изменяющие запросы получают CSRF-токен через `GET /auth/csrf` и отправляют его
+в `X-CSRF-Token`; frontend хранит токен только в памяти. После входа доступны
+поиск пользователей, просмотр профиля и настройки аккаунта. Личные чаты и
+обмен сообщениями доступны в фазах 3–4.
 
-Перед включением HttpOnly-cookie авторизация должна получить:
+## Локальные realtime E2E-тесты
 
-- `HttpOnly`;
-- `SameSite=Lax` или более строгое значение;
-- `Secure` только для production HTTPS;
-- точную проверку `Origin`;
-- CSRF-защиту всех изменяющих состояние запросов;
-- отдельную документированную политику cookie-handshake для Socket.IO.
+Тестовый стенд отдельный от демо: Compose-проект `swiftalk-phase5-test`
+создаёт собственные PostgreSQL/Redis-контейнеры и тома, не публикует порты
+на host и использует только базу `swiftalk_phase5_test` и Redis DB 1. Тестовые
+учётные записи и сообщения создаются и удаляются E2E-набором.
+
+В PowerShell из корня репозитория один раз создайте локальный файл с
+независимыми тестовыми секретами:
+
+```powershell
+if (-not (Test-Path .env.phase4-test)) {
+  $bytes = [byte[]]::new(32)
+  $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+  $rng.GetBytes($bytes)
+  $postgresPassword = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+  $rng.GetBytes($bytes)
+  $jwtSecret = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+  $rng.GetBytes($bytes)
+  $csrfSecret = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+  @("PHASE4_TEST_POSTGRES_USER=swiftalk_test", "PHASE4_TEST_POSTGRES_PASSWORD=$postgresPassword", "PHASE4_TEST_JWT_SECRET=$jwtSecret", "PHASE4_TEST_CSRF_SECRET=$csrfSecret") | Set-Content -Encoding ascii .env.phase4-test
+}
+
+$compose = @('--env-file', '.env.phase4-test', '-p', 'swiftalk-phase5-test', '-f', 'docker-compose.phase4-test.yml', '--profile', 'phase4-test')
+docker compose @compose up --build -d postgres redis
+docker compose @compose run --build --rm backend-test sh -c "npx prisma migrate deploy && npm run test:e2e -- --runInBand"
+```
+
+Секреты хранятся только в игнорируемом `.env.phase4-test`. Не запускайте для
+этого стенда `down -v`: тестовая база сохраняется между запусками, а обычные
+данные демо находятся в другом Compose-проекте и не затрагиваются.
+
+Realtime-клиент проходит Socket.IO handshake с HttpOnly cookie и точным
+`Origin`, отправляет события с подтверждением (ack), а сообщения, отметки
+прочтения и `lastSeenAt` сохраняются в PostgreSQL. Redis хранит короткие
+heartbeat leases: клиент отправляет heartbeat каждые 15 секунд, lease истекает
+через 45 секунд, а сервер проверяет просроченные соединения каждые 15 секунд.
+Для локального MVP сервер работает в одном экземпляре; Redis Adapter не включён.
 
