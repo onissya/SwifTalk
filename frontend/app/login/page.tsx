@@ -15,7 +15,7 @@ export default function LoginPage() {
           </Link>
           <nav className="auth-tabs" aria-label="Вход и регистрация">
             <Link className="auth-tab" href="/login" aria-current="page">Вход</Link>
-            <Link className="auth-tab" href="/register">Регистрация</Link>
+            <Link className="auth-tab" href="/register">Создать аккаунт</Link>
           </nav>
           <header className="auth-heading">
             <h1>Войти в SwifTalk</h1>
@@ -23,7 +23,7 @@ export default function LoginPage() {
           </header>
           <AuthForm mode="login" />
           <p className="auth-switch">
-            Нет аккаунта? <Link href="/register">Зарегистрироваться</Link>
+            Нет аккаунта? <Link href="/register">Создать аккаунт</Link>
           </p>
         </div>
       </section>

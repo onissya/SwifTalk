@@ -65,7 +65,7 @@ export function UserSearch({ compact = false }: { compact?: boolean }) {
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="@username"
+          placeholder="Поиск"
           maxLength={33}
           aria-label="Поиск по username"
         />

@@ -1,0 +1,15 @@
+{
+  "projectId": "6782599152953491265",
+  "title": "SwifTalk — воспроизведение макетов",
+  "deviceType": "DESKTOP",
+  "status": "prepared-awaiting-upload-confirmation",
+  "referenceSize": { "width": 1672, "height": 941 },
+  "screens": {},
+  "references": [
+    "Makets/login.png",
+    "Makets/registration.png",
+    "Makets/home.png",
+    "Makets/home-menu.png",
+    "Makets/profile-modal.png"
+  ]
+}
