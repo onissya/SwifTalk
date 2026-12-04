@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 import type { CurrentUser } from "@/lib/types";
 import { useTheme } from "./theme-provider";
+import { Avatar } from "@/components/private-image";
 
 type AccountSettingsFormProps = {
   initialUser?: CurrentUser;
@@ -103,9 +104,12 @@ export function AccountSettingsForm({
     >
       {variant === "page" && (
         <header className="account-identity">
-          <span className="avatar account-avatar" aria-hidden="true">
-            {(user.name || user.username).slice(0, 1).toUpperCase()}
-          </span>
+          <Avatar
+            className="account-avatar"
+            src={user.avatarUrl}
+            fallback={(user.name || user.username).slice(0, 1).toUpperCase()}
+            label={user.name || user.username}
+          />
           <div className="account-identity-copy">
             <h1>Мой аккаунт</h1>
             <strong>{user.name || user.username}</strong>

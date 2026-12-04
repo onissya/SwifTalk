@@ -29,6 +29,14 @@ account API; enabled notifications show an in-app toast, with a short local
 sound while the window is focused. Browser/system push notifications are not
 part of this local MVP.
 
+Chat participants can send one valid JPEG, PNG, or WebP image up to 10,000,000
+bytes, 8 megapixels, and 8192 pixels per side. The backend normalizes images
+before storage. Images are fetched with the authenticated cookie, displayed inside the message,
+and use a fixed `Фото` chat-list preview. The profile dialog supports adding,
+replacing, and removing the signed-in user's avatar. Unsupported formats and
+oversized files are rejected by the backend; browser checks are only a usability
+aid.
+
 The API client sends credentials and fetches a CSRF token before state-changing
 requests. The token stays in module memory; JWTs are never put in browser storage.
 

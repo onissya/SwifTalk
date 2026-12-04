@@ -1,5 +1,10 @@
 export type Theme = "LIGHT" | "DARK";
-export type PublicUser = { id: number; username: string; name: string | null };
+export type PublicUser = {
+  id: number;
+  username: string;
+  name: string | null;
+  avatarUrl: string | null;
+};
 export type CurrentUser = PublicUser & {
   email: string;
   theme: Theme;
@@ -27,6 +32,13 @@ export type ChatMessage = {
   senderId: number;
   content: string;
   createdAt: string;
+  attachment: AttachmentSummary | null;
+};
+
+export type AttachmentSummary = {
+  id: number;
+  mimeType: "image/jpeg" | "image/png" | "image/webp";
+  sizeBytes: number;
 };
 
 export type ChatReadState = {

@@ -1,0 +1,55 @@
+name: swiftalk-phase7
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: swiftalk_phase7_test
+      POSTGRES_USER: ${PHASE4_TEST_POSTGRES_USER:?Set PHASE4_TEST_POSTGRES_USER in .env.phase4-test}
+      POSTGRES_PASSWORD: ${PHASE4_TEST_POSTGRES_PASSWORD:?Set PHASE4_TEST_POSTGRES_PASSWORD in .env.phase4-test}
+    volumes:
+      - phase7_test_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d swiftalk_phase7_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - phase7_test_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend-test:
+    profiles: ["phase7-test"]
+    build:
+      context: ./messenger-backend
+      target: test
+    command: ["sh", "-c", "npx prisma migrate deploy && npm run test:e2e -- --runInBand phase7-attachments.e2e-spec.ts"]
+    environment:
+      NODE_ENV: test
+      HOST: 0.0.0.0
+      DATABASE_URL: postgresql://${PHASE4_TEST_POSTGRES_USER}:${PHASE4_TEST_POSTGRES_PASSWORD}@postgres:5432/swiftalk_phase7_test?schema=public
+      PHASE7_TEST_DATABASE_URL: postgresql://${PHASE4_TEST_POSTGRES_USER}:${PHASE4_TEST_POSTGRES_PASSWORD}@postgres:5432/swiftalk_phase7_test?schema=public
+      PHASE7_TEST_REDIS_URL: redis://redis:6379/3
+      REDIS_URL: redis://redis:6379/3
+      FRONTEND_ORIGIN: http://localhost:3000
+      JWT_SECRET: ${PHASE4_TEST_JWT_SECRET:?Set PHASE4_TEST_JWT_SECRET in .env.phase4-test}
+      CSRF_SECRET: ${PHASE4_TEST_CSRF_SECRET:?Set PHASE4_TEST_CSRF_SECRET in .env.phase4-test}
+      AUTH_COOKIE_SECURE: "false"
+      UPLOAD_STORAGE_DIR: /tmp/swiftalk-phase7-uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  phase7_test_postgres_data:
+  phase7_test_redis_data:

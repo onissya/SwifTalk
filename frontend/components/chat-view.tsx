@@ -1,13 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { getChatMessages, getUserChats } from "@/lib/api";
+import {
+  ChangeEvent,
+  FormEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { getChatMessages, getUserChats, uploadChatImage } from "@/lib/api";
 import { RealtimeError, notifyChatListMessage } from "@/lib/realtime";
 import type { ChatMessage, ChatSummary } from "@/lib/types";
 import { Icon } from "@/components/icons";
 import { useRealtime } from "@/components/realtime-provider";
 import { formatPresence } from "@/lib/presence";
+import { AttachmentImage, Avatar } from "@/components/private-image";
 
 const PAGE_SIZE = 20;
 
@@ -71,6 +79,7 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [hasOlder, setHasOlder] = useState(false);
   const [sending, setSending] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [error, setError] = useState("");
   const messagesRef = useRef<ChatMessage[]>([]);
   const historyRef = useRef<HTMLDivElement>(null);
@@ -80,6 +89,7 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
   const needsRecovery = useRef(true);
   const typingStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const typingActive = useRef(false);
+  const imageInput = useRef<HTMLInputElement>(null);
 
   useEffect(
     () => () => {
@@ -208,8 +218,11 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
     void refreshChatSummary().catch(() => undefined);
   }, [chat?.peer?.id, presenceEvent, refreshChatSummary]);
 
+  const chatKind = chat?.kind;
+  const chatPeerId = chat?.peer?.id;
+
   useEffect(() => {
-    if (!socket || loading || !chat || !connected) {
+    if (!socket || loading || !chatKind || !connected) {
       if (!connected) needsRecovery.current = true;
       return;
     }
@@ -232,7 +245,7 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
         }
         const latest = messagesRef.current.at(-1);
         if (
-          chat.kind === "DIRECT" &&
+          chatKind === "DIRECT" &&
           latest &&
           document.visibilityState === "visible"
         ) {
@@ -252,7 +265,7 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
       void setActiveChat(null).catch(() => undefined);
     };
   }, [
-    chat,
+    chatKind,
     chatId,
     connected,
     loading,
@@ -263,14 +276,13 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
   ]);
 
   useEffect(() => {
-    if (!socket || !chat) return;
-    const peerId = chat.peer?.id;
+    if (!socket || !chatKind) return;
     const onMessage = (message: ChatMessage) => {
       if (message.chatId !== chatId) return;
       replaceMessages((current) => mergeMessages(current, [message]));
       notifyChatListMessage(message);
       if (
-        chat.kind === "DIRECT" &&
+        chatKind === "DIRECT" &&
         connected &&
         activeChatId === chatId &&
         document.visibilityState === "visible"
@@ -287,7 +299,7 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
       userId: number;
       lastReadMessageId: number;
     }) => {
-      if (eventChatId !== chatId || userId !== peerId) return;
+      if (eventChatId !== chatId || userId !== chatPeerId) return;
       peerReadRef.current = Math.max(
         peerReadRef.current ?? 0,
         lastReadMessageId,
@@ -306,7 +318,7 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
     const onVisibilityChange = () => {
       const latest = messagesRef.current.at(-1);
       if (
-        chat.kind === "DIRECT" &&
+        chatKind === "DIRECT" &&
         document.visibilityState === "visible" &&
         latest &&
         connected &&
@@ -324,7 +336,8 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
     };
   }, [
     activeChatId,
-    chat,
+    chatKind,
+    chatPeerId,
     chatId,
     connected,
     readMessages,
@@ -420,6 +433,31 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
     }
   }
 
+  async function uploadImage(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    if (file.size > 10_000_000) {
+      setError("Фото не должно превышать 10 МБ.");
+      return;
+    }
+    setUploadingImage(true);
+    setError("");
+    try {
+      const sent = await uploadChatImage(chatId, file);
+      replaceMessages((current) => mergeMessages(current, [sent]));
+      notifyChatListMessage(sent);
+      setHasOlder((value) => value || messagesRef.current.length >= PAGE_SIZE);
+      await readMessages(chatId, sent.id).catch(() => undefined);
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "Не удалось отправить фото.",
+      );
+    } finally {
+      setUploadingImage(false);
+    }
+  }
+
   if (!validChatId)
     return (
       <section className="panel">
@@ -461,13 +499,21 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
         <Link className="mobile-back" href="/chats" aria-label="Назад к чатам">
           ←
         </Link>
-        <span className="avatar" aria-hidden="true">
-          {chat.kind === "FAVORITES"
-            ? "★"
-            : (chat.peer?.name || chat.peer?.username || "?")
-                .slice(0, 1)
-                .toUpperCase()}
-        </span>
+        <Avatar
+          src={chat.peer?.avatarUrl ?? null}
+          fallback={
+            chat.kind === "FAVORITES"
+              ? "★"
+              : (chat.peer?.name || chat.peer?.username || "?")
+                  .slice(0, 1)
+                  .toUpperCase()
+          }
+          label={
+            chat.kind === "FAVORITES"
+              ? "Избранное"
+              : chat.peer?.name || chat.peer?.username || "Пользователь"
+          }
+        />
         <div className="conversation-peer">
           {chat.kind === "DIRECT" && chat.peer ? (
             <Link
@@ -553,7 +599,12 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
                 className={`message ${own ? "message-own" : "message-peer"}`}
                 key={message.id}
               >
-                <p>{message.content}</p>
+                {message.content && <p>{message.content}</p>}
+                {message.attachment && (
+                  <AttachmentImage
+                    src={`/messages/attachments/${message.attachment.id}`}
+                  />
+                )}
                 <time dateTime={message.createdAt}>
                   {formatMessageTime(message.createdAt)}
                   {own && (
@@ -569,6 +620,23 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
         )}
       </div>
       <form className="message-form" onSubmit={submitMessage}>
+        <input
+          ref={imageInput}
+          className="sr-only"
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          onChange={uploadImage}
+          aria-label="Выбрать фото"
+        />
+        <button
+          type="button"
+          className="attach-image-button"
+          aria-label="Прикрепить фото"
+          onClick={() => imageInput.current?.click()}
+          disabled={sending || uploadingImage}
+        >
+          <Icon name="attach" />
+        </button>
         <label className="sr-only" htmlFor="message-draft">
           Сообщение
         </label>
@@ -600,9 +668,11 @@ export function ChatView({ chatId: rawChatId }: { chatId: string }) {
         />
         <button
           aria-label="Отправить сообщение"
-          disabled={sending || !draft.trim() || draft.length > 4000}
+          disabled={
+            sending || uploadingImage || !draft.trim() || draft.length > 4000
+          }
         >
-          {sending ? "Отправляем…" : <Icon name="send" />}
+          {sending || uploadingImage ? "Отправляем…" : <Icon name="send" />}
         </button>
       </form>
     </section>

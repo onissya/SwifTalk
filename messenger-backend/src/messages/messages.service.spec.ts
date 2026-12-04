@@ -3,6 +3,142 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { MessagesService } from './messages.service';
 
 describe('MessagesService', () => {
+  it('persists an image message and emits only safe attachment metadata', async () => {
+    const file = { path: '/tmp/request.tmp', size: 3 } as Express.Multer.File;
+    const attachment = {
+      id: 12,
+      mimeType: 'image/png',
+      sizeBytes: 3,
+    };
+    const message = {
+      id: 7,
+      chatId: 3,
+      senderId: 42,
+      content: '',
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      attachment,
+    };
+    const transaction = {
+      chatParticipants: {
+        findMany: jest.fn().mockResolvedValue([{ userId: 42 }, { userId: 99 }]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      messages: { create: jest.fn().mockResolvedValue(message) },
+      chat: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
+    const prisma = {
+      chat: {
+        findUnique: jest.fn().mockResolvedValue({
+          participants: [{ userId: 42 }, { userId: 99 }],
+        }),
+      },
+      $transaction: jest.fn((callback: (tx: typeof transaction) => unknown) =>
+        callback(transaction),
+      ),
+    } as unknown as PrismaService;
+    const emitNewMessage = jest.fn();
+    const emitMessageNotification = jest.fn();
+    const storage = {
+      validate: jest.fn().mockResolvedValue({
+        temporaryPath: file.path,
+        sizeBytes: 3,
+        mimeType: 'image/png',
+        extension: 'png',
+      }),
+      store: jest
+        .fn()
+        .mockResolvedValue('123e4567-e89b-42d3-a456-426614174000.png'),
+      removeRequestFiles: jest.fn(),
+    };
+    const service = new MessagesService(
+      prisma,
+      { emitNewMessage, emitMessageNotification } as never,
+      storage as never,
+    );
+
+    const result = await service.createImageMessage(42, 3, file);
+    expect(result).toEqual(message);
+    expect(transaction.messages.create).toHaveBeenCalledWith({
+      data: {
+        content: '',
+        chatId: 3,
+        senderId: 42,
+        attachment: {
+          create: {
+            storageKey: '123e4567-e89b-42d3-a456-426614174000.png',
+            mimeType: 'image/png',
+            sizeBytes: 3,
+          },
+        },
+      },
+      include: {
+        attachment: { select: { id: true, mimeType: true, sizeBytes: true } },
+      },
+    });
+    expect(emitNewMessage).toHaveBeenCalledWith(3, message);
+    expect(emitMessageNotification).toHaveBeenCalledWith([99], {
+      chatId: 3,
+      messageId: 7,
+      senderId: 42,
+      preview: 'Фото',
+      createdAt: message.createdAt.toISOString(),
+    });
+    expect(JSON.stringify(result)).not.toContain('storageKey');
+  });
+
+  it('cleans only the request file when image message persistence fails', async () => {
+    const failure = new Error('database failure');
+    const file = { path: '/tmp/request.tmp', size: 3 } as Express.Multer.File;
+    const storage = {
+      validate: jest.fn().mockResolvedValue({
+        temporaryPath: file.path,
+        sizeBytes: 3,
+        mimeType: 'image/jpeg',
+        extension: 'jpg',
+      }),
+      store: jest
+        .fn()
+        .mockResolvedValue('123e4567-e89b-42d3-a456-426614174000.jpg'),
+      removeRequestFiles: jest.fn(),
+    };
+    const prisma = {
+      chat: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ participants: [{ userId: 42 }] }),
+      },
+      $transaction: jest.fn().mockRejectedValue(failure),
+    } as unknown as PrismaService;
+    const service = new MessagesService(
+      prisma,
+      { emitNewMessage: jest.fn() } as never,
+      storage as never,
+    );
+
+    await expect(service.createImageMessage(42, 3, file)).rejects.toBe(failure);
+    expect(storage.removeRequestFiles).toHaveBeenCalledWith(
+      file.path,
+      '123e4567-e89b-42d3-a456-426614174000.jpg',
+    );
+  });
+
+  it('rejects an image upload before validating the file for a non-member', async () => {
+    const storage = { validate: jest.fn() };
+    const prisma = {
+      chat: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ participants: [{ userId: 99 }] }),
+      },
+    } as unknown as PrismaService;
+    const service = new MessagesService(prisma, {} as never, storage as never);
+
+    await expect(
+      service.createImageMessage(42, 3, {} as Express.Multer.File),
+    ).rejects.toThrow('You are not in this chat');
+    expect(storage.validate).not.toHaveBeenCalled();
+  });
+
   it('denies_history_to_non_participants', async () => {
     const findMany = jest.fn();
     const prisma = {
@@ -64,10 +200,13 @@ describe('MessagesService', () => {
     } as unknown as RealtimeService;
     const service = new MessagesService(prisma, realtime);
 
-    await expect(service.createMessage(42, 3, 'hello')).resolves.toBe(message);
+    const safeMessage = { ...message, attachment: null };
+    await expect(service.createMessage(42, 3, 'hello')).resolves.toEqual(
+      safeMessage,
+    );
 
     expect(emitNewMessage).toHaveBeenCalledTimes(1);
-    expect(emitNewMessage).toHaveBeenCalledWith(3, message);
+    expect(emitNewMessage).toHaveBeenCalledWith(3, safeMessage);
     expect(emitMessageNotification).toHaveBeenCalledWith([99], {
       chatId: 3,
       messageId: 7,
@@ -149,7 +288,10 @@ describe('MessagesService', () => {
       emitMessageNotification,
     } as never);
 
-    await expect(service.createMessage(42, 3, 'saved')).resolves.toBe(message);
+    await expect(service.createMessage(42, 3, 'saved')).resolves.toEqual({
+      ...message,
+      attachment: null,
+    });
     expect(emitMessageNotification).toHaveBeenCalledTimes(1);
   });
 
@@ -264,9 +406,10 @@ describe('MessagesService', () => {
         emitNewMessage: jest.fn(),
       } as never);
 
-      await expect(service.createMessage(42, 3, content)).resolves.toBe(
-        message,
-      );
+      await expect(service.createMessage(42, 3, content)).resolves.toEqual({
+        ...message,
+        attachment: null,
+      });
       expect(create).toHaveBeenCalledWith({
         data: { content, chatId: 3, senderId: 42 },
       });

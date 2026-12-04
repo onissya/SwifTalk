@@ -7,6 +7,10 @@ NestJS API and Socket.IO server. Local demo infrastructure is defined in the rep
 Copy `.env.example` to `.env` for a local standalone backend. Required values include `DATABASE_URL`, `JWT_SECRET`, `CSRF_SECRET`, `AUTH_COOKIE_SECURE`, `REDIS_URL`, and `FRONTEND_ORIGIN`. Generate independent 32-byte base64url values for the two secrets with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`. Set `AUTH_COOKIE_SECURE=false` for local HTTP. `HOST` defaults to `0.0.0.0` for container networking and `PORT` defaults to `4000`. Never commit real credentials.
 
 The Docker Compose stack reads the root `.env`; its frontend/backend ports are bound to `127.0.0.1`. PostgreSQL and Redis are internal services.
+`UPLOAD_STORAGE_DIR` defaults to `/app/uploads` in Docker. Compose mounts the
+backend-only `uploads_data` volume there; local standalone runs can use
+`./uploads`. This directory is not served statically and must not be mounted into
+the frontend container.
 
 ## Health endpoints
 
@@ -67,6 +71,23 @@ the additive Favorites migration with `prisma migrate deploy`, then run only
 `phase6-extended.e2e-spec.ts`. The suite guard rejects other database names or
 Redis logical databases; it does not drop databases, volumes, or demo data.
 
+Phase 7 E2E runs through `docker-compose.phase7-test.yml` and Compose project
+`swiftalk-phase7`. It uses `swiftalk_phase7_test`, Redis logical database 3,
+and `/tmp/swiftalk-phase7-uploads` inside the test container; it does not mount
+the demo media volume. The runner applies migrations and runs
+`phase7-attachments.e2e-spec.ts`. Keep this project name to avoid reusing demo
+Compose service names. Test database and Redis volumes are retained between runs.
+
+Photo uploads use `POST /messages/chat/:chatId/image` with multipart field `file`
+and a CSRF token. Only valid JPEG, PNG, and WebP images are accepted, up to
+10,000,000 bytes, 8 megapixels, and 8192 pixels per side. The backend decodes
+and re-encodes each image before storing it. `GET /messages/attachments/:id`
+requires chat membership and returns private, non-cacheable image bytes. Avatar upload/removal use
+`POST /users/me/avatar` and `DELETE /users/me/avatar`; public avatar bytes are
+served from `GET /users/:username/avatar` with the same visibility as the public
+profile. Responses expose only a same-origin avatar URL and safe attachment
+metadata, never filesystem paths, upload names, or storage keys.
+
 ## Development checks
 
 ```powershell
@@ -79,3 +100,5 @@ npm run test:e2e -- --runInBand
 Database migrations run automatically when the Compose backend starts. Do not rewrite a migration after it has been applied; add a forward migration instead. Preserve local database volumes and test migration failures only against disposable databases.
 
 The current worktree already contains edits to the two historical participant migrations (`20260312065023_add_chat_partisipants` and `20260312184712_add_chat_partisipants`). The full chain was verified on an empty disposable PostgreSQL database. Before using a database that may have been migrated before these edits, run `npx prisma migrate status`; if it reports a checksum mismatch, stop and back up the database before resolving the migration history.
+
+\n

@@ -36,6 +36,9 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       CSRF_SECRET: ${CSRF_SECRET}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE}
+      UPLOAD_STORAGE_DIR: /app/uploads
+    volumes:
+      - uploads_data:/app/uploads
     command: sh -c "npx prisma migrate deploy && exec node dist/main"
     ports:
       - "127.0.0.1:4000:4000"
@@ -73,3 +76,4 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  uploads_data:

@@ -145,3 +145,31 @@ docker compose @compose run --rm backend-test npm run test:e2e -- --runInBand ph
 E2E guard проверяет точное имя базы и Redis DB 2. Не удаляйте volumes и не
 запускайте `down -v`; набор удаляет только аккаунты и чаты, созданные им.
 
+## Фаза 7: фото и аватары
+
+В чат можно отправлять по одному JPEG, PNG или WebP размером до 10 000 000
+байт. Фотографии профиля можно загрузить, заменить и удалить из окна профиля.
+Файлы хранятся в локальном Docker volume `uploads_data`, а PostgreSQL хранит
+только метаданные. Список чатов показывает `Фото` для фото-сообщений. Доступ к
+фото чата проверяется по участию в чате; аватар доступен вместе с публичным
+профилем. Исходные имена файлов не используются.
+
+Для проверки фазы 7 используется отдельный Compose-проект, база
+`swiftalk_phase7_test`, Redis DB 3 и временная директория внутри test-контейнера.
+Из корня проекта:
+
+```powershell
+$compose = @('--env-file', '.env.phase4-test', '-p', 'swiftalk-phase7', '-f', 'docker-compose.phase7-test.yml', '--profile', 'phase7-test')
+docker compose @compose run --build --rm backend-test
+```
+
+Команда применяет миграции только к тестовой базе и запускает Phase 7 E2E. Не
+запускайте её без `-p swiftalk-phase7`: основной demo использует Compose
+проект `web-messenger`. Не удаляйте тестовые или demo volumes через `down -v`.
+
+Фото в demo сохраняются при пересоздании backend-контейнера благодаря
+`uploads_data`. Для переноса demo на компьютер защиты экспортируйте этот volume
+вместе с PostgreSQL dump; dump не содержит байты изображений.
+
+
+\n
